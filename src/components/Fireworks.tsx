@@ -70,9 +70,9 @@ export default function Fireworks({ fireworks }: Props) {
 
             {particles}
 
-            <span className="firework-name">
-              {firework.name}
-            </span>
+            {firework.name && (
+  <span className="firework-name">{firework.name}</span>
+)}
           </div>
         );
       })}
