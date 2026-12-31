@@ -37,6 +37,16 @@ import "./App.css";
 
 const TARGET_DATE = new Date("2027-01-01T00:00:00+08:00").getTime();
 
+const FIREWORK_COLORS = [
+  "#ff4d6d",
+  "#ffd166",
+  "#06d6a0",
+  "#4cc9f0",
+  "#c77dff",
+  "#ffffff",
+  "#ff9f1c",
+];
+
 function calculateTimeLeft() {
   const difference = TARGET_DATE - Date.now();
 
@@ -174,41 +184,40 @@ function Countdown() {
     }
   };
 
+  const spawnLocalFirework = (prefix: string, name: string) => {
+    const now = Date.now();
+
+    const event: FireworkEvent = {
+      id: `${prefix}-${now}-${Math.random()}`,
+      name,
+      color:
+        FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)],
+      x: Math.floor(Math.random() * 76) + 12,
+      y: Math.floor(Math.random() * 45) + 12,
+    };
+
+    setAutoFireworks((current) => [
+      ...current.filter((firework) => {
+        const timestamp = Number(firework.id.split("-")[1]);
+        return now - timestamp < 3000;
+      }),
+      event,
+    ]);
+
+    if (soundEnabledRef.current) {
+      playFireworkSound();
+    }
+  };
+
+  const launchQuickFirework = () => {
+    spawnLocalFirework("quick", "");
+  };
+
   useEffect(() => {
     if (!isNewYear) return;
 
-    const colors = [
-      "#ff4d6d",
-      "#ffd166",
-      "#06d6a0",
-      "#4cc9f0",
-      "#c77dff",
-      "#ffffff",
-      "#ff9f1c",
-    ];
-
     const launchFirework = () => {
-      const now = Date.now();
-
-      const event: FireworkEvent = {
-        id: `auto-${now}-${Math.random()}`,
-        name: "HAPPY 2027!",
-        color: colors[Math.floor(Math.random() * colors.length)],
-        x: Math.floor(Math.random() * 76) + 12,
-        y: Math.floor(Math.random() * 45) + 12,
-      };
-
-      setAutoFireworks((current) => [
-        ...current.filter((firework) => {
-          const timestamp = Number(firework.id.split("-")[1]);
-          return now - timestamp < 3000;
-        }),
-        event,
-      ]);
-
-      if (soundEnabledRef.current) {
-        playFireworkSound();
-      }
+      spawnLocalFirework("auto", "HAPPY 2027!");
     };
 
     launchFirework();
@@ -407,6 +416,15 @@ function Countdown() {
                 I-scan ang QR code, ilagay ang iyong pangalan, pumili ng kulay,
                 at ilunsad ang iyong sariling fireworks para makita ng lahat!
               </p>
+
+              <button
+                type="button"
+                onClick={launchQuickFirework}
+                className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-300/40 bg-gradient-to-r from-purple-600/80 to-pink-500/80 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-purple-500/20 hover:from-purple-500 hover:to-pink-400 active:scale-95 transition"
+              >
+                <Sparkles size={16} className="shrink-0" />
+                <span>Quick Launch Firework</span>
+              </button>
 
               <div className="inline-flex rounded-2xl bg-white p-2.5 sm:p-3 max-w-full">
                 <QRCodeSVG

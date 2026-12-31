@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Music,
   Music2,
@@ -12,6 +12,7 @@ import {
   Plus,
   Trash2,
   Volume2,
+  CheckCircle2,
 } from "lucide-react";
 
 const API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
@@ -30,6 +31,24 @@ type YouTubeVideo = {
   };
 };
 
+// SMART TV KEYBOARD LAYOUT
+const tvKeyboardRows = [
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+  ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+  ["A", "S", "D", "F", "G", "H", "J", "K", "L"],
+  ["SHIFT", "Z", "X", "C", "V", "B", "N", "M", "⌫"],
+  ["SPACE", "CLEAR", "SEARCH"],
+];
+
+function cleanSearchTitle(title: string) {
+  return title
+    .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\[audio.*?\]/gi, "")
+    .replace(/feat\..*$/i, "")
+    .replace(/[^\w\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export default function YouTubeBackgroundMusic() {
   const [query, setQuery] = useState("");
   const [videos, setVideos] = useState<YouTubeVideo[]>([]);
@@ -39,17 +58,56 @@ export default function YouTubeBackgroundMusic() {
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [showControls, setShowControls] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
 
+  // TV KEYBOARD STATES
+  const [selectedKey, setSelectedKey] = useState({
+    row: 0,
+    col: 0,
+  });
+
+  const [shiftEnabled, setShiftEnabled] = useState(false);
+
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const searchFormRef = useRef<HTMLFormElement>(null);
+  const toastTimeoutRef = useRef<number | null>(null);
+  const playedVideoIdsRef = useRef<Set<string>>(new Set());
 
   const currentSong = queue[currentIndex] || null;
   const videoId = currentSong?.id.videoId;
 
-  // Search YouTube
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+
+    if (toastTimeoutRef.current !== null) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimeoutRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimeoutRef.current !== null) {
+        window.clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (videoId) {
+      playedVideoIdsRef.current.add(videoId);
+    }
+  }, [videoId]);
+
+  // SEARCH YOUTUBE
   const searchMusic = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
@@ -95,27 +153,94 @@ export default function YouTubeBackgroundMusic() {
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
       );
     } finally {
       setLoading(false);
     }
   };
 
-  // Add song to queue
+  // AUTO-PLAY NEXT RELATED SONG WHEN QUEUE ENDS
+  const playRelatedSong = useCallback(async () => {
+    if (!API_KEY || !currentSong) {
+      setPlaying(false);
+      return;
+    }
+
+    const baseTitle = cleanSearchTitle(currentSong.snippet.title);
+    const searchTerm = `${baseTitle || currentSong.snippet.channelTitle} ${currentSong.snippet.channelTitle}`.trim();
+
+    try {
+      const params = new URLSearchParams({
+        part: "snippet",
+        type: "video",
+        videoEmbeddable: "true",
+        maxResults: "8",
+        q: searchTerm,
+        key: API_KEY,
+      });
+
+      const response = await fetch(
+        `https://www.googleapis.com/youtube/v3/search?${params}`
+      );
+      const data = await response.json();
+
+      if (!response.ok || !Array.isArray(data.items)) {
+        setPlaying(false);
+        return;
+      }
+
+      const candidate = (data.items as YouTubeVideo[]).find(
+        (item) =>
+          item.id?.videoId &&
+          item.id.videoId !== currentSong.id.videoId &&
+          !playedVideoIdsRef.current.has(item.id.videoId)
+      );
+
+      if (!candidate) {
+        setPlaying(false);
+        return;
+      }
+
+      setQueue((previous) => {
+        const nextQueue = [...previous, candidate];
+        setCurrentIndex(nextQueue.length - 1);
+        return nextQueue;
+      });
+      setPlaying(true);
+      showToast(`Auto-playing related: ${candidate.snippet.title}`);
+    } catch {
+      setPlaying(false);
+    }
+  }, [currentSong, showToast]);
+
+  // ADD SONG TO QUEUE
   const addToQueue = (video: YouTubeVideo) => {
+    let added = false;
+
     setQueue((previous) => {
       if (
-        previous.some((song) => song.id.videoId === video.id.videoId)
+        previous.some(
+          (song) => song.id.videoId === video.id.videoId
+        )
       ) {
         return previous;
       }
 
+      added = true;
       return [...previous, video];
     });
+
+    showToast(
+      added
+        ? `Added to playlist: ${video.snippet.title}`
+        : `Already in playlist: ${video.snippet.title}`
+    );
   };
 
-  // Play song immediately
+  // PLAY SONG IMMEDIATELY
   const playNow = (video: YouTubeVideo) => {
     setQueue((previous) => {
       const existingIndex = previous.findIndex(
@@ -129,6 +254,7 @@ export default function YouTubeBackgroundMusic() {
 
       const nextQueue = [...previous, video];
       setCurrentIndex(nextQueue.length - 1);
+
       return nextQueue;
     });
 
@@ -136,23 +262,23 @@ export default function YouTubeBackgroundMusic() {
     setShowSearch(false);
   };
 
-  // Play a specific queued song
+  // PLAY A SPECIFIC QUEUED SONG
   const playFromQueue = (index: number) => {
     setCurrentIndex(index);
     setPlaying(true);
   };
 
-  // Next song
-  const nextSong = () => {
+  // NEXT SONG
+  const nextSong = useCallback(() => {
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((previous) => previous + 1);
       setPlaying(true);
     } else {
-      setPlaying(false);
+      void playRelatedSong();
     }
-  };
+  }, [currentIndex, queue.length, playRelatedSong]);
 
-  // Previous song
+  // PREVIOUS SONG
   const previousSong = () => {
     if (currentIndex > 0) {
       setCurrentIndex((previous) => previous - 1);
@@ -160,7 +286,7 @@ export default function YouTubeBackgroundMusic() {
     }
   };
 
-  // Toggle playback
+  // TOGGLE PLAYBACK
   const toggleMusic = () => {
     if (!currentSong) {
       setShowQueue(false);
@@ -171,36 +297,177 @@ export default function YouTubeBackgroundMusic() {
     setPlaying((previous) => !previous);
   };
 
-  // Remove song from queue
+  // REMOVE SONG FROM QUEUE
   const removeFromQueue = (index: number) => {
     setQueue((previous) => {
-      const updated = previous.filter((_, i) => i !== index);
+      const updated = previous.filter(
+        (_, i) => i !== index
+      );
 
       if (index === currentIndex) {
         if (updated.length === 0) {
           setCurrentIndex(-1);
           setPlaying(false);
         } else {
-          const nextIndex = Math.min(index, updated.length - 1);
+          const nextIndex = Math.min(
+            index,
+            updated.length - 1
+          );
+
           setCurrentIndex(nextIndex);
           setPlaying(true);
         }
       } else if (index < currentIndex) {
-        setCurrentIndex((previousIndex) => previousIndex - 1);
+        setCurrentIndex(
+          (previousIndex) => previousIndex - 1
+        );
       }
 
       return updated;
     });
   };
 
-  // Clear queue
+  // CLEAR QUEUE
   const clearQueue = () => {
     setQueue([]);
     setCurrentIndex(-1);
     setPlaying(false);
   };
 
-  // Listen for YouTube player events
+  // ==========================================
+  // SMART TV VIRTUAL KEYBOARD
+  // ==========================================
+
+  const pressVirtualKey = (key: string) => {
+    if (key === "SHIFT") {
+      setShiftEnabled((previous) => !previous);
+      return;
+    }
+
+    if (key === "⌫") {
+      setQuery((previous) => previous.slice(0, -1));
+      return;
+    }
+
+    if (key === "SPACE") {
+      setQuery((previous) => previous + " ");
+      return;
+    }
+
+    if (key === "CLEAR") {
+      setQuery("");
+      return;
+    }
+
+    if (key === "SEARCH") {
+      searchFormRef.current?.requestSubmit();
+      return;
+    }
+
+    const character = shiftEnabled
+      ? key
+      : key.toLowerCase();
+
+    setQuery((previous) => previous + character);
+  };
+
+  // TV REMOTE NAVIGATION
+  useEffect(() => {
+    if (!showSearch) return;
+
+    const handleTVRemote = (event: KeyboardEvent) => {
+      const { key } = event;
+
+      const isInput =
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement;
+
+      if (
+        ![
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "Enter",
+        ].includes(key)
+      ) {
+        return;
+      }
+
+      // Let physical keyboard Enter submit the search input.
+      if (key === "Enter" && isInput) {
+        return;
+      }
+
+      event.preventDefault();
+
+      // SELECT CURRENT KEY
+      if (key === "Enter") {
+        const selected =
+          tvKeyboardRows[selectedKey.row][selectedKey.col];
+
+        pressVirtualKey(selected);
+        return;
+      }
+
+      // NAVIGATE KEYBOARD
+      setSelectedKey((previous) => {
+        let row = previous.row;
+        let col = previous.col;
+
+        if (key === "ArrowUp") {
+          row = Math.max(0, row - 1);
+        }
+
+        if (key === "ArrowDown") {
+          row = Math.min(
+            tvKeyboardRows.length - 1,
+            row + 1
+          );
+        }
+
+        if (key === "ArrowLeft") {
+          col = Math.max(0, col - 1);
+        }
+
+        if (key === "ArrowRight") {
+          col = Math.min(
+            tvKeyboardRows[row].length - 1,
+            col + 1
+          );
+        }
+
+        // Keep selection inside the current row.
+        col = Math.min(
+          col,
+          tvKeyboardRows[row].length - 1
+        );
+
+        return { row, col };
+      });
+    };
+
+    window.addEventListener("keydown", handleTVRemote);
+
+    return () => {
+      window.removeEventListener(
+        "keydown",
+        handleTVRemote
+      );
+    };
+  }, [showSearch, selectedKey, shiftEnabled]);
+
+  // RESET KEYBOARD POSITION WHEN SEARCH OPENS
+  useEffect(() => {
+    if (showSearch) {
+      setSelectedKey({ row: 0, col: 0 });
+    }
+  }, [showSearch]);
+
+  // ==========================================
+  // YOUTUBE PLAYER EVENTS
+  // ==========================================
+
   useEffect(() => {
     if (!videoId || !playing) return;
 
@@ -210,7 +477,8 @@ export default function YouTubeBackgroundMusic() {
 
     const handleMessage = (event: MessageEvent) => {
       if (
-        event.origin !== "https://www.youtube-nocookie.com" &&
+        event.origin !==
+          "https://www.youtube-nocookie.com" &&
         event.origin !== "https://www.youtube.com"
       ) {
         return;
@@ -221,27 +489,71 @@ export default function YouTubeBackgroundMusic() {
       try {
         const data = JSON.parse(event.data);
 
-        // YouTube ended state = 0
-        if (data.event === "onStateChange" && data.info === 0) {
+        // YOUTUBE ENDED STATE = 0
+        if (
+          data.event === "onStateChange" &&
+          data.info === 0
+        ) {
           nextSong();
         }
       } catch {
-        // Ignore unrelated player messages
+        // Ignore unrelated player messages.
       }
     };
 
     window.addEventListener("message", handleMessage);
 
     return () => {
-      window.removeEventListener("message", handleMessage);
+      window.removeEventListener(
+        "message",
+        handleMessage
+      );
     };
-  }, [videoId, playing, currentIndex, queue.length]);
+  }, [videoId, playing, nextSong]);
 
   const panelTop = showControls ? 116 : 68;
 
   return (
     <>
-      {/* Hidden YouTube player */}
+      {/* PLAYLIST TOAST NOTIFICATION */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "fixed",
+            bottom: currentSong ? (showControls ? 192 : 92) : 20,
+            left: 16,
+            zIndex: 10002,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            maxWidth: "min(360px, calc(100vw - 32px))",
+            padding: "10px 14px",
+            borderRadius: 12,
+            background: "rgba(35, 20, 78, 0.96)",
+            border: "1px solid rgba(196, 181, 253, 0.45)",
+            color: "#f5f3ff",
+            fontSize: 12,
+            fontWeight: 600,
+            boxShadow: "0 10px 30px rgba(0, 0, 0, 0.4)",
+            backdropFilter: "blur(14px)",
+          }}
+        >
+          <CheckCircle2 size={16} style={{ color: "#a78bfa", flexShrink: 0 }} />
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {toastMessage}
+          </span>
+        </div>
+      )}
+
+      {/* HIDDEN YOUTUBE PLAYER */}
       {videoId && (
         <iframe
           key={videoId}
@@ -252,7 +564,9 @@ export default function YouTubeBackgroundMusic() {
             `&playsinline=1` +
             `&controls=0` +
             `&enablejsapi=1` +
-            `&origin=${encodeURIComponent(window.location.origin)}`
+            `&origin=${encodeURIComponent(
+              window.location.origin
+            )}`
           }
           title="YouTube Background Music"
           allow="autoplay; encrypted-media"
@@ -268,7 +582,7 @@ export default function YouTubeBackgroundMusic() {
         />
       )}
 
-      {/* Toggle + hidden player controls */}
+      {/* MUSIC CONTROLS */}
       <div
         style={{
           position: "fixed",
@@ -288,10 +602,12 @@ export default function YouTubeBackgroundMusic() {
           onClick={() => {
             setShowControls((previous) => {
               const next = !previous;
+
               if (!next) {
                 setShowSearch(false);
                 setShowQueue(false);
               }
+
               return next;
             });
           }}
@@ -303,10 +619,21 @@ export default function YouTubeBackgroundMusic() {
               : "rgba(25,15,55,0.95)",
           }}
         >
-          {showControls ? <X size={17} /> : <Music size={17} />}
-          <span>{showControls ? "Close Music" : "Music"}</span>
+          {showControls ? (
+            <X size={17} />
+          ) : (
+            <Music size={17} />
+          )}
+
+          <span>
+            {showControls ? "Close Music" : "Music"}
+          </span>
+
           {playing && !showControls && (
-            <Volume2 size={15} style={{ color: "#c4b5fd" }} />
+            <Volume2
+              size={15}
+              style={{ color: "#c4b5fd" }}
+            />
           )}
         </button>
 
@@ -319,8 +646,17 @@ export default function YouTubeBackgroundMusic() {
               alignItems: "center",
             }}
           >
-            <button type="button" onClick={toggleMusic} style={buttonStyle}>
-              {playing ? <Pause size={17} /> : <Play size={17} />}
+            <button
+              type="button"
+              onClick={toggleMusic}
+              style={buttonStyle}
+            >
+              {playing ? (
+                <Pause size={17} />
+              ) : (
+                <Play size={17} />
+              )}
+
               {playing ? "Pause" : "Play Music"}
             </button>
 
@@ -351,11 +687,20 @@ export default function YouTubeBackgroundMusic() {
         )}
       </div>
 
-      {/* Search panel */}
+      {/* ====================================== */}
+      {/* YOUTUBE SEARCH PANEL */}
+      {/* ====================================== */}
+
       {showSearch && (
         <div style={{ ...panelStyle, top: panelTop }}>
           <div style={headerStyle}>
-            <strong style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <strong
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
               <Music2 size={18} />
               Search YouTube Music
             </strong>
@@ -369,26 +714,210 @@ export default function YouTubeBackgroundMusic() {
             </button>
           </div>
 
-          <form onSubmit={searchMusic} style={{ display: "flex", gap: 8 }}>
+          {/* SEARCH INPUT */}
+          <form
+            ref={searchFormRef}
+            onSubmit={searchMusic}
+            style={{
+              display: "flex",
+              gap: 8,
+            }}
+          >
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) =>
+                setQuery(event.target.value)
+              }
               placeholder="Search songs or artists..."
               style={inputStyle}
             />
 
-            <button type="submit" disabled={loading} style={searchButton}>
-              {loading ? "..." : <Search size={18} />}
+            <button
+              type="submit"
+              disabled={loading}
+              style={searchButton}
+            >
+              {loading ? (
+                "..."
+              ) : (
+                <Search size={18} />
+              )}
             </button>
           </form>
 
+          {/* ================================== */}
+          {/* SMART TV VIRTUAL KEYBOARD */}
+          {/* ================================== */}
+
+          <div
+            style={{
+              marginTop: 16,
+              padding: 12,
+              borderRadius: 14,
+              background: "rgba(255,255,255,0.04)",
+              border:
+                "1px solid rgba(255,255,255,0.08)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 11,
+                color: "#b8accf",
+                marginBottom: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 5,
+              }}
+            >
+              <span>TV REMOTE KEYBOARD</span>
+
+              <span>
+                ↑ ↓ ← → Navigate · OK Select
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gap: 7,
+              }}
+            >
+              {tvKeyboardRows.map((row, rowIndex) => (
+                <div
+                  key={rowIndex}
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    gap: 5,
+                  }}
+                >
+                  {row.map((key, colIndex) => {
+                    const isSelected =
+                      selectedKey.row === rowIndex &&
+                      selectedKey.col === colIndex;
+
+                    const isSpecial = [
+                      "SHIFT",
+                      "⌫",
+                      "SPACE",
+                      "CLEAR",
+                      "SEARCH",
+                    ].includes(key);
+
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-label={
+                          key === "⌫"
+                            ? "Backspace"
+                            : key === "SPACE"
+                              ? "Space"
+                              : key
+                        }
+                        onClick={() => {
+                          setSelectedKey({
+                            row: rowIndex,
+                            col: colIndex,
+                          });
+
+                          pressVirtualKey(key);
+                        }}
+                        onMouseEnter={() =>
+                          setSelectedKey({
+                            row: rowIndex,
+                            col: colIndex,
+                          })
+                        }
+                        style={{
+                          flex:
+                            key === "SPACE"
+                              ? 3
+                              : key === "CLEAR" ||
+                                  key === "SEARCH"
+                                ? 1.5
+                                : 1,
+                          minWidth: 0,
+                          height: 38,
+                          borderRadius: 7,
+                          border: isSelected
+                            ? "2px solid #c4b5fd"
+                            : "1px solid rgba(255,255,255,0.12)",
+                          background: isSelected
+                            ? "#a78bfa"
+                            : isSpecial
+                              ? "rgba(124,58,237,0.35)"
+                              : "rgba(255,255,255,0.08)",
+                          color: isSelected
+                            ? "#1b1234"
+                            : "white",
+                          fontSize:
+                            key.length > 1 ? 9 : 13,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          boxShadow: isSelected
+                            ? "0 0 14px rgba(167,139,250,0.65)"
+                            : "none",
+                          transition: "all 0.12s ease",
+                          outline: "none",
+                        }}
+                      >
+                        {key === "SPACE"
+                          ? "SPACE"
+                          : key === "SEARCH"
+                            ? "SEARCH"
+                            : key === "CLEAR"
+                              ? "CLEAR"
+                              : key === "SHIFT"
+                                ? "⇧"
+                                : key === "⌫"
+                                  ? "⌫"
+                                  : shiftEnabled
+                                    ? key
+                                    : key.toLowerCase()}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
+            <p
+              style={{
+                color: "#9d91b5",
+                fontSize: 10,
+                textAlign: "center",
+                margin: "12px 0 0",
+              }}
+            >
+              Use your TV remote to navigate and select
+              keys.
+            </p>
+          </div>
+
+          {/* SEARCH ERROR */}
           {error && (
-            <p style={{ color: "#fca5a5", fontSize: 13, marginTop: 10 }}>
+            <p
+              style={{
+                color: "#fca5a5",
+                fontSize: 13,
+                marginTop: 10,
+              }}
+            >
               {error}
             </p>
           )}
 
-          <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+          {/* SEARCH RESULTS */}
+          <div
+            style={{
+              display: "grid",
+              gap: 10,
+              marginTop: 14,
+            }}
+          >
             {videos.map((video) => {
               const id = video.id.videoId;
 
@@ -403,14 +932,27 @@ export default function YouTubeBackgroundMusic() {
                     style={thumbnailStyle}
                   />
 
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={songTitleStyle}>{video.snippet.title}</div>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={songTitleStyle}>
+                      {video.snippet.title}
+                    </div>
+
                     <small style={{ color: "#b8accf" }}>
                       {video.snippet.channelTitle}
                     </small>
                   </div>
 
-                  <div style={{ display: "flex", gap: 5 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 5,
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={() => addToQueue(video)}
@@ -435,17 +977,27 @@ export default function YouTubeBackgroundMusic() {
           </div>
 
           <p style={hintStyle}>
-            <Plus size={12} /> Add songs to your queue or press play to listen
+            <Plus size={12} />
+            Add songs to your queue or press play to listen
             immediately.
           </p>
         </div>
       )}
 
-      {/* Queue panel */}
+      {/* ====================================== */}
+      {/* MUSIC QUEUE PANEL */}
+      {/* ====================================== */}
+
       {showQueue && (
         <div style={{ ...panelStyle, top: panelTop }}>
           <div style={headerStyle}>
-            <strong style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <strong
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
               <ListMusic size={18} />
               Your Music Queue ({queue.length})
             </strong>
@@ -460,12 +1012,23 @@ export default function YouTubeBackgroundMusic() {
           </div>
 
           {queue.length === 0 ? (
-            <p style={{ color: "#b8accf", fontSize: 13 }}>
-              Your queue is empty. Search and add some songs!
+            <p
+              style={{
+                color: "#b8accf",
+                fontSize: 13,
+              }}
+            >
+              Your queue is empty. Search and add some
+              songs!
             </p>
           ) : (
             <>
-              <div style={{ display: "grid", gap: 10 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gap: 10,
+                }}
+              >
                 {queue.map((song, index) => (
                   <div
                     key={song.id.videoId}
@@ -507,6 +1070,7 @@ export default function YouTubeBackgroundMusic() {
                         {index === currentIndex && playing ? (
                           <Volume2 size={13} />
                         ) : null}
+
                         {song.snippet.title}
                       </div>
 
@@ -546,7 +1110,10 @@ export default function YouTubeBackgroundMusic() {
         </div>
       )}
 
-      {/* Now playing mini-player */}
+      {/* ====================================== */}
+      {/* NOW PLAYING MINI PLAYER */}
+      {/* ====================================== */}
+
       {currentSong && (
         <div
           style={{
@@ -561,7 +1128,8 @@ export default function YouTubeBackgroundMusic() {
             width: "min(360px, calc(100vw - 32px))",
             borderRadius: 16,
             background: "rgba(25,15,55,0.95)",
-            border: "1px solid rgba(255,255,255,0.15)",
+            border:
+              "1px solid rgba(255,255,255,0.15)",
             color: "white",
             backdropFilter: "blur(15px)",
             boxShadow: "0 10px 35px rgba(0,0,0,0.3)",
@@ -583,22 +1151,49 @@ export default function YouTubeBackgroundMusic() {
             }}
           />
 
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={songTitleStyle}>{currentSong.snippet.title}</div>
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
+            <div style={songTitleStyle}>
+              {currentSong.snippet.title}
+            </div>
+
             <small style={{ color: "#b8accf" }}>
               {currentSong.snippet.channelTitle}
             </small>
           </div>
 
-          <button type="button" onClick={previousSong} style={iconButton}>
+          <button
+            type="button"
+            onClick={previousSong}
+            style={iconButton}
+            aria-label="Previous song"
+          >
             <SkipBack size={18} />
           </button>
 
-          <button type="button" onClick={toggleMusic} style={iconButton}>
-            {playing ? <Pause size={19} /> : <Play size={19} />}
+          <button
+            type="button"
+            onClick={toggleMusic}
+            style={iconButton}
+            aria-label={playing ? "Pause" : "Play"}
+          >
+            {playing ? (
+              <Pause size={19} />
+            ) : (
+              <Play size={19} />
+            )}
           </button>
 
-          <button type="button" onClick={nextSong} style={iconButton}>
+          <button
+            type="button"
+            onClick={nextSong}
+            style={iconButton}
+            aria-label="Next song"
+          >
             <SkipForward size={18} />
           </button>
         </div>
@@ -607,7 +1202,10 @@ export default function YouTubeBackgroundMusic() {
   );
 }
 
-// Styles
+// ==========================================
+// STYLES
+// ==========================================
+
 const buttonStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
