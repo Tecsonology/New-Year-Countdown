@@ -1,0 +1,124 @@
+
+/* =====================================
+   REALISTIC FIREWORKS
+===================================== */
+
+.fireworks-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.firework {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  transform: translate(-50%, -50%);
+}
+
+.firework-core {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow:
+    0 0 8px 4px var(--firework-color),
+    0 0 20px 8px var(--firework-color),
+    0 0 40px 12px var(--firework-color);
+  transform: translate(-50%, -50%);
+  animation: core-explosion 1.5s ease-out forwards;
+}
+
+.firework-particle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--particle-size);
+  height: calc(var(--particle-size) * 3);
+  border-radius: 50%;
+  background: white;
+  transform: translate(-50%, -50%) rotate(var(--angle));
+  transform-origin: center;
+  opacity: 0;
+  box-shadow:
+    0 0 5px 2px var(--firework-color),
+    0 0 12px 3px var(--firework-color),
+    0 0 22px 5px var(--firework-color);
+  animation: particle-burst var(--duration) ease-out forwards;
+}
+
+.firework-name {
+  position: absolute;
+  top: 35px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: white;
+  text-shadow:
+    0 0 5px var(--firework-color),
+    0 0 12px var(--firework-color);
+  animation: name-fade 2.5s ease-out forwards;
+}
+
+@keyframes particle-burst {
+  0% {
+    opacity: 1;
+    transform:
+      translate(-50%, -50%)
+      rotate(var(--angle))
+      translateY(0)
+      scale(1);
+  }
+
+  65% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform:
+      translate(-50%, -50%)
+      rotate(var(--angle))
+      translateY(var(--travel))
+      scale(0.25);
+  }
+}
+
+@keyframes core-explosion {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0);
+  }
+}
+
+@keyframes name-fade {
+  0%, 15% {
+    opacity: 0;
+  }
+
+  30%, 65% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
