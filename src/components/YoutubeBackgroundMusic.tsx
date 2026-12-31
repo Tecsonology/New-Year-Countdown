@@ -371,91 +371,126 @@ export default function YouTubeBackgroundMusic() {
     setQuery((previous) => previous + character);
   };
 
-  // TV REMOTE NAVIGATION
+  // SMART TV / ANDROID TV REMOTE NAVIGATION
+  // Uses spatial focus so the remote can move between every visible control,
+  // including the virtual keyboard, search results, queue, and mini-player.
   useEffect(() => {
-    if (!showSearch) return;
+    const keyMap: Record<string, string> = {
+      "19": "ArrowUp",
+      "20": "ArrowDown",
+      "21": "ArrowLeft",
+      "22": "ArrowRight",
+      "23": "Enter",
+      "66": "Enter",
+    };
+
+    const isVisible = (element: HTMLElement) => {
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 &&
+        style.visibility !== "hidden" && style.display !== "none" &&
+        !element.hasAttribute("disabled");
+    };
 
     const handleTVRemote = (event: KeyboardEvent) => {
-      const { key } = event;
+      const mappedKey = keyMap[String(event.keyCode)] || event.key;
+      const target = event.target as HTMLElement | null;
+      const isTextEntry = target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement || target?.isContentEditable;
 
-      const isInput =
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement;
-
-      if (
-        ![
-          "ArrowUp",
-          "ArrowDown",
-          "ArrowLeft",
-          "ArrowRight",
-          "Enter",
-        ].includes(key)
-      ) {
+      // Android TV / Google TV Back and common browser back keys.
+      if (["Escape", "Back", "BrowserBack", "GoBack"].includes(mappedKey) ||
+          event.keyCode === 4) {
+        if (showSearch) {
+          event.preventDefault();
+          setShowSearch(false);
+          return;
+        }
+        if (showQueue) {
+          event.preventDefault();
+          setShowQueue(false);
+          return;
+        }
+        if (showControls) {
+          event.preventDefault();
+          setShowControls(false);
+          return;
+        }
         return;
       }
 
-      // Let physical keyboard Enter submit the search input.
-      if (key === "Enter" && isInput) {
+      // Some Android TV remotes report the OK button as keyCode 23/66
+      // without exposing the standard Enter key. Activate the focused control.
+      if (mappedKey === "Enter" && event.key !== "Enter") {
+        event.preventDefault();
+        (document.activeElement as HTMLElement | null)?.click();
         return;
       }
 
+      const directions = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+      if (!directions.includes(mappedKey)) return;
+
+      // Let text-entry controls receive horizontal cursor movement.
+      if (isTextEntry && (mappedKey === "ArrowLeft" || mappedKey === "ArrowRight")) return;
+
+      const focusable = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(isVisible);
+
+      if (!focusable.length) return;
       event.preventDefault();
 
-      // SELECT CURRENT KEY
-      if (key === "Enter") {
-        const selected =
-          tvKeyboardRows[selectedKey.row][selectedKey.col];
-
-        pressVirtualKey(selected);
+      const active = document.activeElement as HTMLElement | null;
+      const current = active && focusable.includes(active) ? active : null;
+      if (!current) {
+        focusable[0].focus();
+        focusable[0].scrollIntoView({ block: "nearest", inline: "nearest" });
         return;
       }
 
-      // NAVIGATE KEYBOARD
-      setSelectedKey((previous) => {
-        let row = previous.row;
-        let col = previous.col;
+      const currentRect = current.getBoundingClientRect();
+      const cx = currentRect.left + currentRect.width / 2;
+      const cy = currentRect.top + currentRect.height / 2;
+      let best: HTMLElement | null = null;
+      let bestScore = Number.POSITIVE_INFINITY;
 
-        if (key === "ArrowUp") {
-          row = Math.max(0, row - 1);
+      for (const candidate of focusable) {
+        if (candidate === current) continue;
+        const rect = candidate.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const dx = x - cx;
+        const dy = y - cy;
+
+        const inDirection = mappedKey === "ArrowRight" ? dx > 4
+          : mappedKey === "ArrowLeft" ? dx < -4
+          : mappedKey === "ArrowDown" ? dy > 4
+          : dy < -4;
+        if (!inDirection) continue;
+
+        const primary = mappedKey === "ArrowLeft" || mappedKey === "ArrowRight"
+          ? Math.abs(dx) : Math.abs(dy);
+        const secondary = mappedKey === "ArrowLeft" || mappedKey === "ArrowRight"
+          ? Math.abs(dy) : Math.abs(dx);
+        // Prefer controls in the same row/column, while still allowing diagonal moves.
+        const score = primary + secondary * 2.2;
+        if (score < bestScore) {
+          bestScore = score;
+          best = candidate;
         }
+      }
 
-        if (key === "ArrowDown") {
-          row = Math.min(
-            tvKeyboardRows.length - 1,
-            row + 1
-          );
-        }
-
-        if (key === "ArrowLeft") {
-          col = Math.max(0, col - 1);
-        }
-
-        if (key === "ArrowRight") {
-          col = Math.min(
-            tvKeyboardRows[row].length - 1,
-            col + 1
-          );
-        }
-
-        // Keep selection inside the current row.
-        col = Math.min(
-          col,
-          tvKeyboardRows[row].length - 1
-        );
-
-        return { row, col };
-      });
+      if (best) {
+        best.focus();
+        best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      }
     };
 
-    window.addEventListener("keydown", handleTVRemote);
-
-    return () => {
-      window.removeEventListener(
-        "keydown",
-        handleTVRemote
-      );
-    };
-  }, [showSearch, selectedKey, shiftEnabled]);
+    window.addEventListener("keydown", handleTVRemote, { capture: true });
+    return () => window.removeEventListener("keydown", handleTVRemote, { capture: true });
+  }, [showSearch, showQueue, showControls]);
 
   // RESET KEYBOARD POSITION WHEN SEARCH OPENS
   useEffect(() => {
@@ -515,6 +550,28 @@ export default function YouTubeBackgroundMusic() {
 
   return (
     <>
+      <style>{`
+        .tv-music-panel button,
+        .tv-music-panel input,
+        button:focus-visible,
+        input:focus-visible {
+          outline: 3px solid #c4b5fd !important;
+          outline-offset: 3px !important;
+          box-shadow: 0 0 0 5px rgba(167,139,250,.22), 0 0 18px rgba(167,139,250,.55) !important;
+        }
+        @media (min-width: 900px) {
+          .tv-music-panel {
+            width: min(560px, calc(100vw - 48px)) !important;
+            max-height: 78vh !important;
+            padding: 22px !important;
+          }
+          .tv-music-panel button { min-height: 44px; }
+          .tv-music-panel input { min-height: 48px; font-size: 16px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+        }
+      `}</style>
       {/* PLAYLIST TOAST NOTIFICATION */}
       {toastMessage && (
         <div
@@ -692,7 +749,7 @@ export default function YouTubeBackgroundMusic() {
       {/* ====================================== */}
 
       {showSearch && (
-        <div style={{ ...panelStyle, top: panelTop }}>
+        <div className="tv-music-panel" style={{ ...panelStyle, top: panelTop }}>
           <div style={headerStyle}>
             <strong
               style={{
@@ -825,6 +882,9 @@ export default function YouTubeBackgroundMusic() {
 
                           pressVirtualKey(key);
                         }}
+                        onFocus={() =>
+                          setSelectedKey({ row: rowIndex, col: colIndex })
+                        }
                         onMouseEnter={() =>
                           setSelectedKey({
                             row: rowIndex,
@@ -989,7 +1049,7 @@ export default function YouTubeBackgroundMusic() {
       {/* ====================================== */}
 
       {showQueue && (
-        <div style={{ ...panelStyle, top: panelTop }}>
+        <div className="tv-music-panel" style={{ ...panelStyle, top: panelTop }}>
           <div style={headerStyle}>
             <strong
               style={{
@@ -1210,7 +1270,8 @@ const buttonStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 8,
-  padding: "10px 14px",
+  minHeight: 44,
+  padding: "11px 16px",
   borderRadius: 30,
   border: "1px solid rgba(255,255,255,0.2)",
   background: "rgba(25,15,55,0.95)",
@@ -1225,7 +1286,7 @@ const panelStyle: React.CSSProperties = {
   left: 16,
   zIndex: 10001,
   width: "min(410px, calc(100vw - 32px))",
-  maxHeight: "65vh",
+  maxHeight: "78vh",
   overflowY: "auto",
   padding: 16,
   borderRadius: 18,
@@ -1251,7 +1312,9 @@ const iconButton: React.CSSProperties = {
   border: "1px solid rgba(255,255,255,0.12)",
   borderRadius: 9,
   color: "white",
-  padding: 8,
+  minWidth: 44,
+  minHeight: 44,
+  padding: 10,
   cursor: "pointer",
   flexShrink: 0,
 };
