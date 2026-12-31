@@ -1,6 +1,18 @@
-
-import { useState } from "react";
-import { Music, Music2, Pause, Play, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Music,
+  Music2,
+  Pause,
+  Play,
+  Search,
+  X,
+  SkipBack,
+  SkipForward,
+  ListMusic,
+  Plus,
+  Trash2,
+  Volume2,
+} from "lucide-react";
 
 const API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
 
@@ -21,20 +33,32 @@ type YouTubeVideo = {
 export default function YouTubeBackgroundMusic() {
   const [query, setQuery] = useState("");
   const [videos, setVideos] = useState<YouTubeVideo[]>([]);
-  const [selectedVideo, setSelectedVideo] =
-    useState<YouTubeVideo | null>(null);
+  const [queue, setQueue] = useState<YouTubeVideo[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(-1);
+
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [showSearch, setShowSearch] = useState(false);
 
-  const searchMusic = async (event: React.FormEvent<HTMLFormElement>) => {
+  const [showControls, setShowControls] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [showQueue, setShowQueue] = useState(false);
+
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  const currentSong = queue[currentIndex] || null;
+  const videoId = currentSong?.id.videoId;
+
+  // Search YouTube
+  const searchMusic = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
 
     if (!query.trim()) return;
 
     if (!API_KEY) {
-      setError("YouTube API key is missing. Please configure it in Vercel.");
+      setError("YouTube API key is missing.");
       return;
     }
 
@@ -47,7 +71,7 @@ export default function YouTubeBackgroundMusic() {
         part: "snippet",
         type: "video",
         videoEmbeddable: "true",
-        maxResults: "8",
+        maxResults: "10",
         q: query.trim(),
         key: API_KEY,
       });
@@ -60,7 +84,7 @@ export default function YouTubeBackgroundMusic() {
 
       if (!response.ok) {
         throw new Error(
-          data.error?.message || "Unable to search YouTube right now."
+          data.error?.message || "Unable to search YouTube."
         );
       }
 
@@ -78,14 +102,68 @@ export default function YouTubeBackgroundMusic() {
     }
   };
 
-  const selectMusic = (video: YouTubeVideo) => {
-    setSelectedVideo(video);
+  // Add song to queue
+  const addToQueue = (video: YouTubeVideo) => {
+    setQueue((previous) => {
+      if (
+        previous.some((song) => song.id.videoId === video.id.videoId)
+      ) {
+        return previous;
+      }
+
+      return [...previous, video];
+    });
+  };
+
+  // Play song immediately
+  const playNow = (video: YouTubeVideo) => {
+    setQueue((previous) => {
+      const existingIndex = previous.findIndex(
+        (song) => song.id.videoId === video.id.videoId
+      );
+
+      if (existingIndex !== -1) {
+        setCurrentIndex(existingIndex);
+        return previous;
+      }
+
+      const nextQueue = [...previous, video];
+      setCurrentIndex(nextQueue.length - 1);
+      return nextQueue;
+    });
+
     setPlaying(true);
     setShowSearch(false);
   };
 
+  // Play a specific queued song
+  const playFromQueue = (index: number) => {
+    setCurrentIndex(index);
+    setPlaying(true);
+  };
+
+  // Next song
+  const nextSong = () => {
+    if (currentIndex < queue.length - 1) {
+      setCurrentIndex((previous) => previous + 1);
+      setPlaying(true);
+    } else {
+      setPlaying(false);
+    }
+  };
+
+  // Previous song
+  const previousSong = () => {
+    if (currentIndex > 0) {
+      setCurrentIndex((previous) => previous - 1);
+      setPlaying(true);
+    }
+  };
+
+  // Toggle playback
   const toggleMusic = () => {
-    if (!selectedVideo) {
+    if (!currentSong) {
+      setShowQueue(false);
       setShowSearch(true);
       return;
     }
@@ -93,19 +171,89 @@ export default function YouTubeBackgroundMusic() {
     setPlaying((previous) => !previous);
   };
 
-  const closeSearch = () => {
-    setShowSearch(false);
+  // Remove song from queue
+  const removeFromQueue = (index: number) => {
+    setQueue((previous) => {
+      const updated = previous.filter((_, i) => i !== index);
+
+      if (index === currentIndex) {
+        if (updated.length === 0) {
+          setCurrentIndex(-1);
+          setPlaying(false);
+        } else {
+          const nextIndex = Math.min(index, updated.length - 1);
+          setCurrentIndex(nextIndex);
+          setPlaying(true);
+        }
+      } else if (index < currentIndex) {
+        setCurrentIndex((previousIndex) => previousIndex - 1);
+      }
+
+      return updated;
+    });
   };
 
-  const videoId = selectedVideo?.id.videoId;
+  // Clear queue
+  const clearQueue = () => {
+    setQueue([]);
+    setCurrentIndex(-1);
+    setPlaying(false);
+  };
+
+  // Listen for YouTube player events
+  useEffect(() => {
+    if (!videoId || !playing) return;
+
+    const iframe = iframeRef.current;
+
+    if (!iframe) return;
+
+    const handleMessage = (event: MessageEvent) => {
+      if (
+        event.origin !== "https://www.youtube-nocookie.com" &&
+        event.origin !== "https://www.youtube.com"
+      ) {
+        return;
+      }
+
+      if (typeof event.data !== "string") return;
+
+      try {
+        const data = JSON.parse(event.data);
+
+        // YouTube ended state = 0
+        if (data.event === "onStateChange" && data.info === 0) {
+          nextSong();
+        }
+      } catch {
+        // Ignore unrelated player messages
+      }
+    };
+
+    window.addEventListener("message", handleMessage);
+
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [videoId, playing, currentIndex, queue.length]);
+
+  const panelTop = showControls ? 116 : 68;
 
   return (
     <>
-      {/* Hidden YouTube music player */}
-      {videoId && playing && (
+      {/* Hidden YouTube player */}
+      {videoId && (
         <iframe
           key={videoId}
-          src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&playsinline=1&controls=0&loop=1&playlist=${videoId}`}
+          ref={iframeRef}
+          src={
+            `https://www.youtube-nocookie.com/embed/${videoId}` +
+            `?autoplay=${playing ? 1 : 0}` +
+            `&playsinline=1` +
+            `&controls=0` +
+            `&enablejsapi=1` +
+            `&origin=${encodeURIComponent(window.location.origin)}`
+          }
           title="YouTube Background Music"
           allow="autoplay; encrypted-media"
           referrerPolicy="strict-origin-when-cross-origin"
@@ -120,243 +268,450 @@ export default function YouTubeBackgroundMusic() {
         />
       )}
 
-      {/* Music controls */}
+      {/* Toggle + hidden player controls */}
       <div
         style={{
           position: "fixed",
-          top: 20,
-          left: 20,
+          top: 16,
+          left: 16,
           zIndex: 10000,
           display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-start",
           gap: 8,
-          alignItems: "center",
+          maxWidth: "calc(100vw - 32px)",
         }}
       >
         <button
-          onClick={toggleMusic}
+          type="button"
+          aria-expanded={showControls}
+          onClick={() => {
+            setShowControls((previous) => {
+              const next = !previous;
+              if (!next) {
+                setShowSearch(false);
+                setShowQueue(false);
+              }
+              return next;
+            });
+          }}
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "11px 16px",
-            borderRadius: 30,
-            border: "1px solid rgba(255,255,255,0.2)",
-            background: "rgba(25,15,55,0.9)",
-            color: "white",
-            cursor: "pointer",
-            backdropFilter: "blur(12px)",
+            ...buttonStyle,
+            border: "1px solid rgba(196,181,253,0.45)",
+            background: showControls
+              ? "rgba(124,58,237,0.75)"
+              : "rgba(25,15,55,0.95)",
           }}
         >
-          {playing ? <Pause size={17} /> : <Music size={17} />}
-          {playing ? "Music On" : "Play Music"}
+          {showControls ? <X size={17} /> : <Music size={17} />}
+          <span>{showControls ? "Close Music" : "Music"}</span>
+          {playing && !showControls && (
+            <Volume2 size={15} style={{ color: "#c4b5fd" }} />
+          )}
         </button>
 
-        <button
-          onClick={() => setShowSearch((previous) => !previous)}
-          aria-label="Search YouTube music"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "11px 14px",
-            borderRadius: 30,
-            border: "1px solid rgba(255,255,255,0.2)",
-            background: "rgba(25,15,55,0.9)",
-            color: "white",
-            cursor: "pointer",
-            backdropFilter: "blur(12px)",
-          }}
-        >
-          <Search size={17} />
-          Search Music
-        </button>
+        {showControls && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              alignItems: "center",
+            }}
+          >
+            <button type="button" onClick={toggleMusic} style={buttonStyle}>
+              {playing ? <Pause size={17} /> : <Play size={17} />}
+              {playing ? "Pause" : "Play Music"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQueue(false);
+                setShowSearch((previous) => !previous);
+              }}
+              style={buttonStyle}
+            >
+              <Search size={17} />
+              Search
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowSearch(false);
+                setShowQueue((previous) => !previous);
+              }}
+              style={buttonStyle}
+            >
+              <ListMusic size={17} />
+              Queue ({queue.length})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Search panel */}
       {showSearch && (
-        <div
-          style={{
-            position: "fixed",
-            top: 76,
-            left: 20,
-            zIndex: 10001,
-            width: "min(390px, calc(100vw - 40px))",
-            maxHeight: "70vh",
-            overflowY: "auto",
-            padding: 18,
-            borderRadius: 18,
-            border: "1px solid rgba(255,255,255,0.15)",
-            background: "rgba(20,12,43,0.97)",
-            color: "white",
-            boxShadow: "0 15px 50px rgba(0,0,0,0.4)",
-            backdropFilter: "blur(18px)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 14,
-            }}
-          >
-            <strong style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <Music2 size={19} />
-              Find Your Music
+        <div style={{ ...panelStyle, top: panelTop }}>
+          <div style={headerStyle}>
+            <strong style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Music2 size={18} />
+              Search YouTube Music
             </strong>
 
             <button
-              onClick={closeSearch}
-              aria-label="Close music search"
-              style={{
-                background: "transparent",
-                border: 0,
-                color: "white",
-                cursor: "pointer",
-              }}
+              type="button"
+              onClick={() => setShowSearch(false)}
+              style={iconButton}
             >
-              <X size={20} />
+              <X size={19} />
             </button>
           </div>
 
-          <form
-            onSubmit={searchMusic}
-            style={{ display: "flex", gap: 8 }}
-          >
+          <form onSubmit={searchMusic} style={{ display: "flex", gap: 8 }}>
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search songs, artists, music..."
-              style={{
-                flex: 1,
-                minWidth: 0,
-                padding: "11px 12px",
-                borderRadius: 10,
-                border: "1px solid rgba(255,255,255,0.2)",
-                background: "rgba(255,255,255,0.08)",
-                color: "white",
-                outline: "none",
-              }}
+              placeholder="Search songs or artists..."
+              style={inputStyle}
             />
 
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                padding: "0 14px",
-                borderRadius: 10,
-                border: 0,
-                background: "#a78bfa",
-                color: "#1b1234",
-                cursor: "pointer",
-                fontWeight: 700,
-              }}
-            >
+            <button type="submit" disabled={loading} style={searchButton}>
               {loading ? "..." : <Search size={18} />}
             </button>
           </form>
 
           {error && (
-            <p style={{ color: "#fca5a5", fontSize: 13, marginTop: 12 }}>
+            <p style={{ color: "#fca5a5", fontSize: 13, marginTop: 10 }}>
               {error}
             </p>
           )}
 
-          {videos.length > 0 && (
-            <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
-              {videos.map((video) => {
-                const id = video.id.videoId;
-                const thumbnail =
-                  video.snippet.thumbnails.medium?.url ||
-                  video.snippet.thumbnails.default?.url;
+          <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+            {videos.map((video) => {
+              const id = video.id.videoId;
 
-                return (
-                  <button
-                    key={id}
-                    onClick={() => selectMusic(video)}
+              return (
+                <div key={id} style={songStyle}>
+                  <img
+                    src={
+                      video.snippet.thumbnails.medium?.url ||
+                      video.snippet.thumbnails.default?.url
+                    }
+                    alt=""
+                    style={thumbnailStyle}
+                  />
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={songTitleStyle}>{video.snippet.title}</div>
+                    <small style={{ color: "#b8accf" }}>
+                      {video.snippet.channelTitle}
+                    </small>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 5 }}>
+                    <button
+                      type="button"
+                      onClick={() => addToQueue(video)}
+                      title="Add to queue"
+                      style={iconButton}
+                    >
+                      <Plus size={19} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => playNow(video)}
+                      title="Play now"
+                      style={iconButton}
+                    >
+                      <Play size={19} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <p style={hintStyle}>
+            <Plus size={12} /> Add songs to your queue or press play to listen
+            immediately.
+          </p>
+        </div>
+      )}
+
+      {/* Queue panel */}
+      {showQueue && (
+        <div style={{ ...panelStyle, top: panelTop }}>
+          <div style={headerStyle}>
+            <strong style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <ListMusic size={18} />
+              Your Music Queue ({queue.length})
+            </strong>
+
+            <button
+              type="button"
+              onClick={() => setShowQueue(false)}
+              style={iconButton}
+            >
+              <X size={19} />
+            </button>
+          </div>
+
+          {queue.length === 0 ? (
+            <p style={{ color: "#b8accf", fontSize: 13 }}>
+              Your queue is empty. Search and add some songs!
+            </p>
+          ) : (
+            <>
+              <div style={{ display: "grid", gap: 10 }}>
+                {queue.map((song, index) => (
+                  <div
+                    key={song.id.videoId}
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      width: "100%",
-                      padding: 8,
-                      textAlign: "left",
-                      borderRadius: 10,
+                      ...songStyle,
                       border:
-                        selectedVideo?.id.videoId === id
+                        index === currentIndex
                           ? "1px solid #a78bfa"
-                          : "1px solid rgba(255,255,255,0.1)",
-                      background: "rgba(255,255,255,0.06)",
-                      color: "white",
-                      cursor: "pointer",
+                          : "1px solid rgba(255,255,255,0.08)",
+                      background:
+                        index === currentIndex
+                          ? "rgba(167,139,250,0.15)"
+                          : "rgba(255,255,255,0.04)",
                     }}
                   >
-                    {thumbnail && (
-                      <img
-                        src={thumbnail}
-                        alt=""
-                        style={{
-                          width: 105,
-                          aspectRatio: "16 / 9",
-                          objectFit: "cover",
-                          borderRadius: 7,
-                        }}
-                      />
-                    )}
+                    <img
+                      src={
+                        song.snippet.thumbnails.medium?.url ||
+                        song.snippet.thumbnails.default?.url
+                      }
+                      alt=""
+                      style={thumbnailStyle}
+                    />
 
-                    <span style={{ minWidth: 0 }}>
-                      <span
-                        style={{
-                          display: "block",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        {video.snippet.title}
-                      </span>
-                      <span
-                        style={{
-                          display: "block",
-                          color: "#b8accf",
-                          fontSize: 11,
-                          marginTop: 5,
-                        }}
-                      >
-                        {video.snippet.channelTitle}
-                      </span>
-                      <span
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 5,
-                          color: "#c4b5fd",
-                          fontSize: 11,
-                          marginTop: 5,
-                        }}
-                      >
-                        <Play size={12} /> Play this song
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => playFromQueue(index)}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: "left",
+                        background: "transparent",
+                        border: 0,
+                        color: "white",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div style={songTitleStyle}>
+                        {index === currentIndex && playing ? (
+                          <Volume2 size={13} />
+                        ) : null}
+                        {song.snippet.title}
+                      </div>
+
+                      <small style={{ color: "#b8accf" }}>
+                        {song.snippet.channelTitle}
+                      </small>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => removeFromQueue(index)}
+                      style={iconButton}
+                      title="Remove from queue"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={clearQueue}
+                style={{
+                  ...buttonStyle,
+                  width: "100%",
+                  justifyContent: "center",
+                  marginTop: 12,
+                  color: "#fca5a5",
+                }}
+              >
+                <Trash2 size={15} />
+                Clear Queue
+              </button>
+            </>
           )}
+        </div>
+      )}
 
-          <p
+      {/* Now playing mini-player */}
+      {currentSong && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: showControls ? 116 : 16,
+            left: 16,
+            zIndex: 10000,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: 10,
+            width: "min(360px, calc(100vw - 32px))",
+            borderRadius: 16,
+            background: "rgba(25,15,55,0.95)",
+            border: "1px solid rgba(255,255,255,0.15)",
+            color: "white",
+            backdropFilter: "blur(15px)",
+            boxShadow: "0 10px 35px rgba(0,0,0,0.3)",
+            transition: "bottom 0.2s ease",
+          }}
+        >
+          <img
+            src={
+              currentSong.snippet.thumbnails.medium?.url ||
+              currentSong.snippet.thumbnails.default?.url
+            }
+            alt=""
             style={{
-              color: "#9d91b5",
-              fontSize: 11,
-              marginTop: 14,
-              lineHeight: 1.5,
+              width: 52,
+              height: 52,
+              borderRadius: 9,
+              objectFit: "cover",
+              flexShrink: 0,
             }}
-          >
-            Music plays through the YouTube player. Some videos may not allow
-            playback on external websites.
-          </p>
+          />
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={songTitleStyle}>{currentSong.snippet.title}</div>
+            <small style={{ color: "#b8accf" }}>
+              {currentSong.snippet.channelTitle}
+            </small>
+          </div>
+
+          <button type="button" onClick={previousSong} style={iconButton}>
+            <SkipBack size={18} />
+          </button>
+
+          <button type="button" onClick={toggleMusic} style={iconButton}>
+            {playing ? <Pause size={19} /> : <Play size={19} />}
+          </button>
+
+          <button type="button" onClick={nextSong} style={iconButton}>
+            <SkipForward size={18} />
+          </button>
         </div>
       )}
     </>
   );
 }
+
+// Styles
+const buttonStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "10px 14px",
+  borderRadius: 30,
+  border: "1px solid rgba(255,255,255,0.2)",
+  background: "rgba(25,15,55,0.95)",
+  color: "white",
+  cursor: "pointer",
+  backdropFilter: "blur(12px)",
+  fontSize: 13,
+};
+
+const panelStyle: React.CSSProperties = {
+  position: "fixed",
+  left: 16,
+  zIndex: 10001,
+  width: "min(410px, calc(100vw - 32px))",
+  maxHeight: "65vh",
+  overflowY: "auto",
+  padding: 16,
+  borderRadius: 18,
+  border: "1px solid rgba(255,255,255,0.15)",
+  background: "rgba(20,12,43,0.98)",
+  color: "white",
+  boxShadow: "0 15px 50px rgba(0,0,0,0.4)",
+  backdropFilter: "blur(18px)",
+};
+
+const headerStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  marginBottom: 14,
+};
+
+const iconButton: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  background: "rgba(255,255,255,0.08)",
+  border: "1px solid rgba(255,255,255,0.12)",
+  borderRadius: 9,
+  color: "white",
+  padding: 8,
+  cursor: "pointer",
+  flexShrink: 0,
+};
+
+const inputStyle: React.CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  padding: "11px 12px",
+  borderRadius: 10,
+  border: "1px solid rgba(255,255,255,0.2)",
+  background: "rgba(255,255,255,0.08)",
+  color: "white",
+  outline: "none",
+};
+
+const searchButton: React.CSSProperties = {
+  padding: "0 14px",
+  borderRadius: 10,
+  border: 0,
+  background: "#a78bfa",
+  color: "#1b1234",
+  cursor: "pointer",
+};
+
+const songStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  padding: 8,
+  borderRadius: 10,
+  background: "rgba(255,255,255,0.06)",
+  border: "1px solid rgba(255,255,255,0.08)",
+};
+
+const thumbnailStyle: React.CSSProperties = {
+  width: 76,
+  aspectRatio: "16 / 9",
+  objectFit: "cover",
+  borderRadius: 7,
+  flexShrink: 0,
+};
+
+const songTitleStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 5,
+  fontSize: 12,
+  fontWeight: 600,
+  lineHeight: 1.4,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
+
+const hintStyle: React.CSSProperties = {
+  color: "#9d91b5",
+  fontSize: 11,
+  marginTop: 14,
+  display: "flex",
+  alignItems: "center",
+  gap: 5,
+};
