@@ -30,6 +30,7 @@ import {
 } from "./utils/fireworksSound";
 
 import "./App.css";
+import YouTubeBackgroundMusic from "./components/YoutubeBackgroundMusic";
 
 function Countdown() {
   const targetDate = new Date("2027-01-01T00:00:00+08:00").getTime();
@@ -57,8 +58,9 @@ function Countdown() {
 
   const previousFireworkIds = useRef<Set<string>>(new Set());
   const hasInitializedFireworks = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
 
-  const guestUrl = `https://onlineputukan.vercel.app/guest`;
+  const guestUrl = "https://onlineputukan.vercel.app/guest";
 
   // Countdown timer
   useEffect(() => {
@@ -122,8 +124,7 @@ function Countdown() {
     return unsubscribe;
   }, []);
 
-  const soundEnabledRef = useRef(soundEnabled);
-
+  // Keep sound preference updated
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
@@ -137,12 +138,14 @@ function Countdown() {
   // Enable or disable fireworks sound
   const toggleSound = async () => {
     if (soundEnabled) {
+      soundEnabledRef.current = false;
       setSoundEnabled(false);
       return;
     }
 
     try {
       await enableFireworksAudio();
+
       soundEnabledRef.current = true;
       setSoundEnabled(true);
 
@@ -205,6 +208,24 @@ function Countdown() {
     { label: "SECONDS", value: timeLeft.seconds },
   ];
 
+  const dos = [
+    "Maghanda ng first-aid kit at mga emergency contact number.",
+    "Ilayo ang mga bata at alagang hayop sa mga paputok.",
+    "Gumamit lamang ng legal na paputok at sundin ang mga tagubilin sa kaligtasan.",
+    "Maghanda ng tubig o fire extinguisher kung sakaling magkaroon ng sunog.",
+    "Uminom ng sapat na tubig at magdiwang nang responsable.",
+    "Linisin at itapon nang maayos ang mga pinaggamitan ng paputok.",
+  ];
+
+  const donts = [
+    "Huwag kailanman humawak ng paputok habang sinisindihan ito.",
+    "Huwag itutok ang paputok sa ibang tao, bahay, o hayop.",
+    "Huwag lapitan o pulutin ang paputok na hindi pumutok.",
+    "Huwag gumamit ng paputok malapit sa mga madaling magliyab na bagay.",
+    "Huwag hayaang humawak ng paputok ang mga bata.",
+    "Huwag magmaneho o magsindi ng paputok kung nakainom ng alak.",
+  ];
+
   return (
     <main className="min-h-screen relative overflow-hidden bg-[#080817] text-white flex items-center justify-center px-6 py-12">
 
@@ -245,6 +266,7 @@ function Countdown() {
           className="flex items-center gap-2 rounded-full border border-white/20 bg-black/50 px-4 py-3 text-sm text-white backdrop-blur-xl hover:bg-white/20 transition"
         >
           {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+
           <span className="hidden sm:inline">
             {soundEnabled ? "Sound On" : "Sound Off"}
           </span>
@@ -256,17 +278,21 @@ function Countdown() {
           className="flex items-center gap-2 rounded-full border border-purple-300/30 bg-purple-600/30 px-4 py-3 text-sm text-white backdrop-blur-xl hover:bg-purple-500/40 transition"
         >
           {clearSky ? <Eye size={18} /> : <EyeOff size={18} />}
+
           <span className="hidden sm:inline">
             {clearSky ? "Show Content" : "Clear Sky"}
           </span>
         </button>
 
+        <YouTubeBackgroundMusic />
+
       </div>
 
       {/* Main content */}
       {!clearSky && (
-        <section className="relative z-10 w-full max-w-5xl text-center">
+        <section className="relative z-10 w-full max-w-6xl text-center">
 
+          {/* Header */}
           <div className="flex justify-center mb-8">
             <div className="flex items-center gap-2 px-5 py-2 rounded-full border border-purple-400/30 bg-purple-500/10 text-purple-200 text-sm tracking-widest">
               <Sparkles size={16} />
@@ -343,37 +369,105 @@ function Countdown() {
             </div>
           </div>
 
-          {/* Community fireworks QR */}
-          <div className="mt-14 mx-auto max-w-md rounded-3xl border border-purple-400/20 bg-white/[0.05] backdrop-blur-xl p-6 md:p-8 shadow-2xl">
-            <div className="flex items-center justify-center gap-2 text-purple-200 mb-3">
-              <PartyPopper size={20} />
-              <span className="font-bold tracking-wide">
-                LAUNCH YOUR FIREWORKS
-              </span>
+          {/* Community Fireworks QR + Safety Guide */}
+          <div className="mt-14 mx-auto max-w-5xl grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+
+            {/* LEFT: QR CODE */}
+            <div className="rounded-3xl border border-purple-400/20 bg-white/[0.05] backdrop-blur-xl p-6 md:p-8 shadow-2xl text-center">
+
+              <div className="flex items-center justify-center gap-2 text-purple-200 mb-3">
+                <PartyPopper size={20} />
+                <span className="font-bold tracking-wide">
+                  LAUNCH YOUR FIREWORKS
+                </span>
+              </div>
+
+              <p className="text-gray-400 text-sm mb-6">
+                I-scan ang QR code, ilagay ang iyong pangalan,
+                pumili ng kulay, at ilunsad ang iyong sariling
+                fireworks para makita ng lahat!
+              </p>
+
+              <div className="inline-flex rounded-2xl bg-white p-3">
+                <QRCodeSVG
+                  value={guestUrl}
+                  size={170}
+                  level="H"
+                  includeMargin
+                />
+              </div>
+
+              <div className="mt-5 flex items-center justify-center gap-2 text-purple-200 text-sm">
+                <Users size={16} />
+                <span>{fireworks.length} kamakailang fireworks</span>
+              </div>
+
+              <p className="text-gray-500 text-xs mt-3 break-all">
+                {guestUrl}
+              </p>
             </div>
 
-            <p className="text-gray-400 text-sm mb-6">
-              Scan the QR code, enter your name, choose a color, and launch
-              your fireworks for everyone to see!
-            </p>
+            {/* RIGHT: SAFETY GUIDE */}
+            <div className="rounded-3xl border border-white/10 bg-white/[0.05] backdrop-blur-xl p-6 md:p-8 shadow-2xl text-left">
 
-            <div className="inline-flex rounded-2xl bg-white p-3">
-              <QRCodeSVG
-                value={guestUrl}
-                size={170}
-                level="H"
-                includeMargin
-              />
+              <div className="flex items-center gap-2 mb-6">
+                <Sparkles className="text-yellow-300" size={22} />
+                <h3 className="font-bold text-lg text-white">
+                  GABAY SA LIGTAS NA BAGONG TAON
+                </h3>
+              </div>
+
+              {/* MGA DAPAT GAWIN */}
+              <div className="mb-7">
+                <h4 className="flex items-center gap-2 text-green-300 font-bold tracking-wider text-sm mb-4">
+                  <span className="flex items-center justify-center w-7 h-7 rounded-full bg-green-500/20">
+                    ✓
+                  </span>
+                  MGA DAPAT GAWIN
+                </h4>
+
+                <ul className="space-y-3 text-sm text-gray-300">
+                  {dos.map((tip, index) => (
+                    <li key={index} className="flex items-start gap-3">
+                      <span className="text-green-400 font-bold">✓</span>
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="border-t border-white/10 my-5" />
+
+              {/* MGA HINDI DAPAT GAWIN */}
+              <div>
+                <h4 className="flex items-center gap-2 text-red-300 font-bold tracking-wider text-sm mb-4">
+                  <span className="flex items-center justify-center w-7 h-7 rounded-full bg-red-500/20">
+                    ✕
+                  </span>
+                  MGA HINDI DAPAT GAWIN
+                </h4>
+
+                <ul className="space-y-3 text-sm text-gray-300">
+                  {donts.map((tip, index) => (
+                    <li key={index} className="flex items-start gap-3">
+                      <span className="text-red-400 font-bold">✕</span>
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* PAALALA */}
+              <div className="mt-7 rounded-xl border border-yellow-400/20 bg-yellow-400/10 p-4">
+                <p className="text-yellow-200 text-xs leading-relaxed">
+                  <strong>PAALALA:</strong> Ipagdiwang ang Bagong Taon
+                  nang ligtas at responsable. Huwag hayaang masira
+                  ng aksidente ang masayang pagsalubong sa 2027.
+                  Kaligtasan ng bawat isa ang pinakamahalaga!
+                </p>
+              </div>
+
             </div>
-
-            <div className="mt-5 flex items-center justify-center gap-2 text-purple-200 text-sm">
-              <Users size={16} />
-              <span>{fireworks.length} recent fireworks</span>
-            </div>
-
-            <p className="text-gray-500 text-xs mt-3 break-all">
-              {guestUrl}
-            </p>
           </div>
 
           {/* Footer */}
