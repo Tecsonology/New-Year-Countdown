@@ -87,7 +87,7 @@ export default function Guest() {
           <div className="space-y-6">
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">
-                Your name
+                Your name / New Year's messae or resolution
               </label>
 
               <input

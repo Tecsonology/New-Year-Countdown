@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Music,
   Music2,
@@ -13,6 +13,8 @@ import {
   Trash2,
   Volume2,
   CheckCircle2,
+  Tv,
+  Sparkles,
 } from "lucide-react";
 
 const API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
@@ -31,6 +33,11 @@ type YouTubeVideo = {
   };
 };
 
+type YouTubeBackgroundMusicProps = {
+  showVideo?: boolean;
+  onShowVideoChange?: (visible: boolean) => void;
+};
+
 // SMART TV KEYBOARD LAYOUT
 const tvKeyboardRows = [
   ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
@@ -40,16 +47,30 @@ const tvKeyboardRows = [
   ["SPACE", "CLEAR", "SEARCH"],
 ];
 
+const QUERY_SUFFIX_SUGGESTIONS = [
+  "official audio",
+  "lyrics",
+  "live",
+  "karaoke",
+  "remix",
+];
+
 function cleanSearchTitle(title: string) {
   return title
-    .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\[audio.*?\]/gi, "")
+    .replace(
+      /\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\[audio.*?\]/gi,
+      ""
+    )
     .replace(/feat\..*$/i, "")
     .replace(/[^\w\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-export default function YouTubeBackgroundMusic() {
+export default function YouTubeBackgroundMusic({
+  showVideo: controlledShowVideo,
+  onShowVideoChange,
+}: YouTubeBackgroundMusicProps) {
   const [query, setQuery] = useState("");
   const [videos, setVideos] = useState<YouTubeVideo[]>([]);
   const [queue, setQueue] = useState<YouTubeVideo[]>([]);
@@ -63,6 +84,21 @@ export default function YouTubeBackgroundMusic() {
   const [showControls, setShowControls] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
+  const [internalShowVideo, setInternalShowVideo] = useState(false);
+
+  const showVideo = controlledShowVideo ?? internalShowVideo;
+  const setShowVideo = useCallback(
+    (value: boolean | ((prev: boolean) => boolean)) => {
+      const next =
+        typeof value === "function" ? value(showVideo) : value;
+      if (onShowVideoChange) {
+        onShowVideoChange(next);
+      } else {
+        setInternalShowVideo(next);
+      }
+    },
+    [onShowVideoChange, showVideo]
+  );
 
   // TV KEYBOARD STATES
   const [selectedKey, setSelectedKey] = useState({
@@ -79,6 +115,27 @@ export default function YouTubeBackgroundMusic() {
 
   const currentSong = queue[currentIndex] || null;
   const videoId = currentSong?.id.videoId;
+
+  const searchSuggestions = useMemo(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+
+    const lower = trimmed.toLowerCase();
+    const localMatches = [...videos, ...queue]
+      .map((item) => cleanSearchTitle(item.snippet.title))
+      .filter(
+        (title) =>
+          title &&
+          title.toLowerCase().includes(lower) &&
+          title.toLowerCase() !== lower
+      );
+
+    const suffixMatches = QUERY_SUFFIX_SUGGESTIONS.filter(
+      (suffix) => !lower.includes(suffix)
+    ).map((suffix) => `${trimmed} ${suffix}`);
+
+    return Array.from(new Set([...localMatches, ...suffixMatches])).slice(0, 5);
+  }, [query, videos, queue]);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -107,13 +164,9 @@ export default function YouTubeBackgroundMusic() {
     }
   }, [videoId]);
 
-  // SEARCH YOUTUBE
-  const searchMusic = async (
-    event: React.FormEvent<HTMLFormElement>
-  ) => {
-    event.preventDefault();
-
-    if (!query.trim()) return;
+  const runSearch = useCallback(async (searchQuery: string) => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
 
     if (!API_KEY) {
       setError("YouTube API key is missing.");
@@ -130,7 +183,7 @@ export default function YouTubeBackgroundMusic() {
         type: "video",
         videoEmbeddable: "true",
         maxResults: "10",
-        q: query.trim(),
+        q: trimmed,
         key: API_KEY,
       });
 
@@ -153,13 +206,22 @@ export default function YouTubeBackgroundMusic() {
       }
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
+        err instanceof Error ? err.message : "Something went wrong."
       );
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  // SEARCH YOUTUBE
+  const searchMusic = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await runSearch(query);
+  };
+
+  const applySuggestion = (suggestion: string) => {
+    setQuery(suggestion);
+    void runSearch(suggestion);
   };
 
   // AUTO-PLAY NEXT RELATED SONG WHEN QUEUE ENDS
@@ -170,7 +232,8 @@ export default function YouTubeBackgroundMusic() {
     }
 
     const baseTitle = cleanSearchTitle(currentSong.snippet.title);
-    const searchTerm = `${baseTitle || currentSong.snippet.channelTitle} ${currentSong.snippet.channelTitle}`.trim();
+    const searchTerm =
+      `${baseTitle || currentSong.snippet.channelTitle} ${currentSong.snippet.channelTitle}`.trim();
 
     try {
       const params = new URLSearchParams({
@@ -222,9 +285,7 @@ export default function YouTubeBackgroundMusic() {
 
     setQueue((previous) => {
       if (
-        previous.some(
-          (song) => song.id.videoId === video.id.videoId
-        )
+        previous.some((song) => song.id.videoId === video.id.videoId)
       ) {
         return previous;
       }
@@ -259,6 +320,7 @@ export default function YouTubeBackgroundMusic() {
     });
 
     setPlaying(true);
+    setShowVideo(true);
     setShowSearch(false);
   };
 
@@ -300,27 +362,21 @@ export default function YouTubeBackgroundMusic() {
   // REMOVE SONG FROM QUEUE
   const removeFromQueue = (index: number) => {
     setQueue((previous) => {
-      const updated = previous.filter(
-        (_, i) => i !== index
-      );
+      const updated = previous.filter((_, i) => i !== index);
 
       if (index === currentIndex) {
         if (updated.length === 0) {
           setCurrentIndex(-1);
           setPlaying(false);
+          setShowVideo(false);
         } else {
-          const nextIndex = Math.min(
-            index,
-            updated.length - 1
-          );
+          const nextIndex = Math.min(index, updated.length - 1);
 
           setCurrentIndex(nextIndex);
           setPlaying(true);
         }
       } else if (index < currentIndex) {
-        setCurrentIndex(
-          (previousIndex) => previousIndex - 1
-        );
+        setCurrentIndex((previousIndex) => previousIndex - 1);
       }
 
       return updated;
@@ -332,6 +388,7 @@ export default function YouTubeBackgroundMusic() {
     setQueue([]);
     setCurrentIndex(-1);
     setPlaying(false);
+    setShowVideo(false);
   };
 
   // ==========================================
@@ -364,16 +421,12 @@ export default function YouTubeBackgroundMusic() {
       return;
     }
 
-    const character = shiftEnabled
-      ? key
-      : key.toLowerCase();
+    const character = shiftEnabled ? key : key.toLowerCase();
 
     setQuery((previous) => previous + character);
   };
 
   // SMART TV / ANDROID TV REMOTE NAVIGATION
-  // Uses spatial focus so the remote can move between every visible control,
-  // including the virtual keyboard, search results, queue, and mini-player.
   useEffect(() => {
     const keyMap: Record<string, string> = {
       "19": "ArrowUp",
@@ -387,20 +440,27 @@ export default function YouTubeBackgroundMusic() {
     const isVisible = (element: HTMLElement) => {
       const rect = element.getBoundingClientRect();
       const style = window.getComputedStyle(element);
-      return rect.width > 0 && rect.height > 0 &&
-        style.visibility !== "hidden" && style.display !== "none" &&
-        !element.hasAttribute("disabled");
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.visibility !== "hidden" &&
+        style.display !== "none" &&
+        !element.hasAttribute("disabled")
+      );
     };
 
     const handleTVRemote = (event: KeyboardEvent) => {
       const mappedKey = keyMap[String(event.keyCode)] || event.key;
       const target = event.target as HTMLElement | null;
-      const isTextEntry = target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement || target?.isContentEditable;
+      const isTextEntry =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
 
-      // Android TV / Google TV Back and common browser back keys.
-      if (["Escape", "Back", "BrowserBack", "GoBack"].includes(mappedKey) ||
-          event.keyCode === 4) {
+      if (
+        ["Escape", "Back", "BrowserBack", "GoBack"].includes(mappedKey) ||
+        event.keyCode === 4
+      ) {
         if (showSearch) {
           event.preventDefault();
           setShowSearch(false);
@@ -411,6 +471,11 @@ export default function YouTubeBackgroundMusic() {
           setShowQueue(false);
           return;
         }
+        if (showVideo) {
+          event.preventDefault();
+          setShowVideo(false);
+          return;
+        }
         if (showControls) {
           event.preventDefault();
           setShowControls(false);
@@ -419,8 +484,6 @@ export default function YouTubeBackgroundMusic() {
         return;
       }
 
-      // Some Android TV remotes report the OK button as keyCode 23/66
-      // without exposing the standard Enter key. Activate the focused control.
       if (mappedKey === "Enter" && event.key !== "Enter") {
         event.preventDefault();
         (document.activeElement as HTMLElement | null)?.click();
@@ -430,8 +493,12 @@ export default function YouTubeBackgroundMusic() {
       const directions = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
       if (!directions.includes(mappedKey)) return;
 
-      // Let text-entry controls receive horizontal cursor movement.
-      if (isTextEntry && (mappedKey === "ArrowLeft" || mappedKey === "ArrowRight")) return;
+      if (
+        isTextEntry &&
+        (mappedKey === "ArrowLeft" || mappedKey === "ArrowRight")
+      ) {
+        return;
+      }
 
       const focusable = Array.from(
         document.querySelectorAll<HTMLElement>(
@@ -464,17 +531,24 @@ export default function YouTubeBackgroundMusic() {
         const dx = x - cx;
         const dy = y - cy;
 
-        const inDirection = mappedKey === "ArrowRight" ? dx > 4
-          : mappedKey === "ArrowLeft" ? dx < -4
-          : mappedKey === "ArrowDown" ? dy > 4
-          : dy < -4;
+        const inDirection =
+          mappedKey === "ArrowRight"
+            ? dx > 4
+            : mappedKey === "ArrowLeft"
+              ? dx < -4
+              : mappedKey === "ArrowDown"
+                ? dy > 4
+                : dy < -4;
         if (!inDirection) continue;
 
-        const primary = mappedKey === "ArrowLeft" || mappedKey === "ArrowRight"
-          ? Math.abs(dx) : Math.abs(dy);
-        const secondary = mappedKey === "ArrowLeft" || mappedKey === "ArrowRight"
-          ? Math.abs(dy) : Math.abs(dx);
-        // Prefer controls in the same row/column, while still allowing diagonal moves.
+        const primary =
+          mappedKey === "ArrowLeft" || mappedKey === "ArrowRight"
+            ? Math.abs(dx)
+            : Math.abs(dy);
+        const secondary =
+          mappedKey === "ArrowLeft" || mappedKey === "ArrowRight"
+            ? Math.abs(dy)
+            : Math.abs(dx);
         const score = primary + secondary * 2.2;
         if (score < bestScore) {
           bestScore = score;
@@ -484,13 +558,18 @@ export default function YouTubeBackgroundMusic() {
 
       if (best) {
         best.focus();
-        best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        best.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+          behavior: "smooth",
+        });
       }
     };
 
     window.addEventListener("keydown", handleTVRemote, { capture: true });
-    return () => window.removeEventListener("keydown", handleTVRemote, { capture: true });
-  }, [showSearch, showQueue, showControls]);
+    return () =>
+      window.removeEventListener("keydown", handleTVRemote, { capture: true });
+  }, [showSearch, showQueue, showVideo, showControls, setShowVideo]);
 
   // RESET KEYBOARD POSITION WHEN SEARCH OPENS
   useEffect(() => {
@@ -512,8 +591,7 @@ export default function YouTubeBackgroundMusic() {
 
     const handleMessage = (event: MessageEvent) => {
       if (
-        event.origin !==
-          "https://www.youtube-nocookie.com" &&
+        event.origin !== "https://www.youtube-nocookie.com" &&
         event.origin !== "https://www.youtube.com"
       ) {
         return;
@@ -524,11 +602,7 @@ export default function YouTubeBackgroundMusic() {
       try {
         const data = JSON.parse(event.data);
 
-        // YOUTUBE ENDED STATE = 0
-        if (
-          data.event === "onStateChange" &&
-          data.info === 0
-        ) {
+        if (data.event === "onStateChange" && data.info === 0) {
           nextSong();
         }
       } catch {
@@ -539,10 +613,7 @@ export default function YouTubeBackgroundMusic() {
     window.addEventListener("message", handleMessage);
 
     return () => {
-      window.removeEventListener(
-        "message",
-        handleMessage
-      );
+      window.removeEventListener("message", handleMessage);
     };
   }, [videoId, playing, nextSong]);
 
@@ -572,6 +643,7 @@ export default function YouTubeBackgroundMusic() {
           *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
         }
       `}</style>
+
       {/* PLAYLIST TOAST NOTIFICATION */}
       {toastMessage && (
         <div
@@ -597,7 +669,10 @@ export default function YouTubeBackgroundMusic() {
             backdropFilter: "blur(14px)",
           }}
         >
-          <CheckCircle2 size={16} style={{ color: "#a78bfa", flexShrink: 0 }} />
+          <CheckCircle2
+            size={16}
+            style={{ color: "#a78bfa", flexShrink: 0 }}
+          />
           <span
             style={{
               overflow: "hidden",
@@ -610,33 +685,119 @@ export default function YouTubeBackgroundMusic() {
         </div>
       )}
 
-      {/* HIDDEN YOUTUBE PLAYER */}
+      {/* YOUTUBE PLAYER (HIDDEN OR MAXIMIZED RIGHT SCREEN) */}
       {videoId && (
-        <iframe
-          key={videoId}
-          ref={iframeRef}
-          src={
-            `https://www.youtube-nocookie.com/embed/${videoId}` +
-            `?autoplay=${playing ? 1 : 0}` +
-            `&playsinline=1` +
-            `&controls=0` +
-            `&enablejsapi=1` +
-            `&origin=${encodeURIComponent(
-              window.location.origin
-            )}`
+        <div
+          style={
+            showVideo
+              ? {
+                  position: "relative",
+                  width: "100%",
+                  height: "100%",
+                  minHeight: "min(62vh, 520px)",
+                  borderRadius: 24,
+                  overflow: "hidden",
+                  background: "rgba(12,8,28,0.96)",
+                  border: "1px solid rgba(196,181,253,0.35)",
+                  boxShadow: "0 20px 60px rgba(0,0,0,0.55)",
+                  display: "flex",
+                  flexDirection: "column",
+                }
+              : {
+                  position: "fixed",
+                  width: 1,
+                  height: 1,
+                  opacity: 0,
+                  pointerEvents: "none",
+                  overflow: "hidden",
+                }
           }
-          title="YouTube Background Music"
-          allow="autoplay; encrypted-media"
-          referrerPolicy="strict-origin-when-cross-origin"
-          style={{
-            position: "fixed",
-            width: 1,
-            height: 1,
-            opacity: 0,
-            pointerEvents: "none",
-            border: 0,
-          }}
-        />
+        >
+          {showVideo && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 14px",
+                borderBottom: "1px solid rgba(255,255,255,0.1)",
+                background: "rgba(20,12,43,0.95)",
+                color: "white",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  minWidth: 0,
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                <Tv size={16} style={{ color: "#c4b5fd", flexShrink: 0 }} />
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {currentSong?.snippet.title}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowVideo(false)}
+                aria-label="Hide video"
+                title="Hide video"
+                style={{
+                  ...iconButton,
+                  minWidth: 36,
+                  minHeight: 36,
+                  padding: 6,
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              width: "100%",
+              minHeight: 320,
+            }}
+          >
+            <iframe
+              key={videoId}
+              ref={iframeRef}
+              src={
+                `https://www.youtube-nocookie.com/embed/${videoId}` +
+                `?autoplay=${playing ? 1 : 0}` +
+                `&playsinline=1` +
+                `&controls=1` +
+                `&enablejsapi=1` +
+                `&origin=${encodeURIComponent(window.location.origin)}`
+              }
+              title="YouTube Background Music"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                border: 0,
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {/* MUSIC CONTROLS */}
@@ -676,21 +837,12 @@ export default function YouTubeBackgroundMusic() {
               : "rgba(25,15,55,0.95)",
           }}
         >
-          {showControls ? (
-            <X size={17} />
-          ) : (
-            <Music size={17} />
-          )}
+          {showControls ? <X size={17} /> : <Music size={17} />}
 
-          <span>
-            {showControls ? "Close Music" : "Music"}
-          </span>
+          <span>{showControls ? "Close Music" : "Music"}</span>
 
           {playing && !showControls && (
-            <Volume2
-              size={15}
-              style={{ color: "#c4b5fd" }}
-            />
+            <Volume2 size={15} style={{ color: "#c4b5fd" }} />
           )}
         </button>
 
@@ -703,17 +855,8 @@ export default function YouTubeBackgroundMusic() {
               alignItems: "center",
             }}
           >
-            <button
-              type="button"
-              onClick={toggleMusic}
-              style={buttonStyle}
-            >
-              {playing ? (
-                <Pause size={17} />
-              ) : (
-                <Play size={17} />
-              )}
-
+            <button type="button" onClick={toggleMusic} style={buttonStyle}>
+              {playing ? <Pause size={17} /> : <Play size={17} />}
               {playing ? "Pause" : "Play Music"}
             </button>
 
@@ -740,6 +883,22 @@ export default function YouTubeBackgroundMusic() {
               <ListMusic size={17} />
               Queue ({queue.length})
             </button>
+
+            {currentSong && (
+              <button
+                type="button"
+                onClick={() => setShowVideo((previous) => !previous)}
+                style={{
+                  ...buttonStyle,
+                  background: showVideo
+                    ? "rgba(124,58,237,0.75)"
+                    : "rgba(25,15,55,0.95)",
+                }}
+              >
+                <Tv size={17} />
+                {showVideo ? "Hide Video" : "Video"}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -782,25 +941,71 @@ export default function YouTubeBackgroundMusic() {
           >
             <input
               value={query}
-              onChange={(event) =>
-                setQuery(event.target.value)
-              }
+              onChange={(event) => setQuery(event.target.value)}
               placeholder="Search songs or artists..."
               style={inputStyle}
             />
 
-            <button
-              type="submit"
-              disabled={loading}
-              style={searchButton}
-            >
-              {loading ? (
-                "..."
-              ) : (
-                <Search size={18} />
-              )}
+            <button type="submit" disabled={loading} style={searchButton}>
+              {loading ? "..." : <Search size={18} />}
             </button>
           </form>
+
+          {/* SEARCH SUGGESTIONS ABOVE KEYBOARD */}
+          {query.trim().length > 0 && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: "10px 12px",
+                borderRadius: 12,
+                background: "rgba(167,139,250,0.1)",
+                border: "1px solid rgba(196,181,253,0.28)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: "#ddd6fe",
+                  marginBottom: 8,
+                }}
+              >
+                <Sparkles size={13} />
+                <span>Suggestions for &ldquo;{query.trim()}&rdquo;</span>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 6,
+                }}
+              >
+                {searchSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => applySuggestion(suggestion)}
+                    style={{
+                      minHeight: 34,
+                      padding: "6px 11px",
+                      borderRadius: 999,
+                      border: "1px solid rgba(196,181,253,0.35)",
+                      background: "rgba(25,15,55,0.9)",
+                      color: "#f5f3ff",
+                      fontSize: 12,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* ================================== */}
           {/* SMART TV VIRTUAL KEYBOARD */}
@@ -808,12 +1013,11 @@ export default function YouTubeBackgroundMusic() {
 
           <div
             style={{
-              marginTop: 16,
+              marginTop: 12,
               padding: 12,
               borderRadius: 14,
               background: "rgba(255,255,255,0.04)",
-              border:
-                "1px solid rgba(255,255,255,0.08)",
+              border: "1px solid rgba(255,255,255,0.08)",
             }}
           >
             <div
@@ -830,17 +1034,10 @@ export default function YouTubeBackgroundMusic() {
             >
               <span>TV REMOTE KEYBOARD</span>
 
-              <span>
-                ↑ ↓ ← → Navigate · OK Select
-              </span>
+              <span>↑ ↓ ← → Navigate · OK Select</span>
             </div>
 
-            <div
-              style={{
-                display: "grid",
-                gap: 7,
-              }}
-            >
+            <div style={{ display: "grid", gap: 7 }}>
               {tvKeyboardRows.map((row, rowIndex) => (
                 <div
                   key={rowIndex}
@@ -875,28 +1072,20 @@ export default function YouTubeBackgroundMusic() {
                               : key
                         }
                         onClick={() => {
-                          setSelectedKey({
-                            row: rowIndex,
-                            col: colIndex,
-                          });
-
+                          setSelectedKey({ row: rowIndex, col: colIndex });
                           pressVirtualKey(key);
                         }}
                         onFocus={() =>
                           setSelectedKey({ row: rowIndex, col: colIndex })
                         }
                         onMouseEnter={() =>
-                          setSelectedKey({
-                            row: rowIndex,
-                            col: colIndex,
-                          })
+                          setSelectedKey({ row: rowIndex, col: colIndex })
                         }
                         style={{
                           flex:
                             key === "SPACE"
                               ? 3
-                              : key === "CLEAR" ||
-                                  key === "SEARCH"
+                              : key === "CLEAR" || key === "SEARCH"
                                 ? 1.5
                                 : 1,
                           minWidth: 0,
@@ -910,11 +1099,8 @@ export default function YouTubeBackgroundMusic() {
                             : isSpecial
                               ? "rgba(124,58,237,0.35)"
                               : "rgba(255,255,255,0.08)",
-                          color: isSelected
-                            ? "#1b1234"
-                            : "white",
-                          fontSize:
-                            key.length > 1 ? 9 : 13,
+                          color: isSelected ? "#1b1234" : "white",
+                          fontSize: key.length > 1 ? 9 : 13,
                           fontWeight: 700,
                           cursor: "pointer",
                           boxShadow: isSelected
@@ -952,8 +1138,7 @@ export default function YouTubeBackgroundMusic() {
                 margin: "12px 0 0",
               }}
             >
-              Use your TV remote to navigate and select
-              keys.
+              Use your TV remote to navigate and select keys.
             </p>
           </div>
 
@@ -971,13 +1156,7 @@ export default function YouTubeBackgroundMusic() {
           )}
 
           {/* SEARCH RESULTS */}
-          <div
-            style={{
-              display: "grid",
-              gap: 10,
-              marginTop: 14,
-            }}
-          >
+          <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
             {videos.map((video) => {
               const id = video.id.videoId;
 
@@ -992,27 +1171,15 @@ export default function YouTubeBackgroundMusic() {
                     style={thumbnailStyle}
                   />
 
-                  <div
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    <div style={songTitleStyle}>
-                      {video.snippet.title}
-                    </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={songTitleStyle}>{video.snippet.title}</div>
 
                     <small style={{ color: "#b8accf" }}>
                       {video.snippet.channelTitle}
                     </small>
                   </div>
 
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 5,
-                    }}
-                  >
+                  <div style={{ display: "flex", gap: 5 }}>
                     <button
                       type="button"
                       onClick={() => addToQueue(video)}
@@ -1038,8 +1205,7 @@ export default function YouTubeBackgroundMusic() {
 
           <p style={hintStyle}>
             <Plus size={12} />
-            Add songs to your queue or press play to listen
-            immediately.
+            Add songs to your queue or press play to listen immediately.
           </p>
         </div>
       )}
@@ -1072,23 +1238,12 @@ export default function YouTubeBackgroundMusic() {
           </div>
 
           {queue.length === 0 ? (
-            <p
-              style={{
-                color: "#b8accf",
-                fontSize: 13,
-              }}
-            >
-              Your queue is empty. Search and add some
-              songs!
+            <p style={{ color: "#b8accf", fontSize: 13 }}>
+              Your queue is empty. Search and add some songs!
             </p>
           ) : (
             <>
-              <div
-                style={{
-                  display: "grid",
-                  gap: 10,
-                }}
-              >
+              <div style={{ display: "grid", gap: 10 }}>
                 {queue.map((song, index) => (
                   <div
                     key={song.id.videoId}
@@ -1183,13 +1338,12 @@ export default function YouTubeBackgroundMusic() {
             zIndex: 10000,
             display: "flex",
             alignItems: "center",
-            gap: 10,
+            gap: 8,
             padding: 10,
-            width: "min(360px, calc(100vw - 32px))",
+            width: "min(400px, calc(100vw - 32px))",
             borderRadius: 16,
             background: "rgba(25,15,55,0.95)",
-            border:
-              "1px solid rgba(255,255,255,0.15)",
+            border: "1px solid rgba(255,255,255,0.15)",
             color: "white",
             backdropFilter: "blur(15px)",
             boxShadow: "0 10px 35px rgba(0,0,0,0.3)",
@@ -1211,20 +1365,28 @@ export default function YouTubeBackgroundMusic() {
             }}
           />
 
-          <div
-            style={{
-              flex: 1,
-              minWidth: 0,
-            }}
-          >
-            <div style={songTitleStyle}>
-              {currentSong.snippet.title}
-            </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={songTitleStyle}>{currentSong.snippet.title}</div>
 
             <small style={{ color: "#b8accf" }}>
               {currentSong.snippet.channelTitle}
             </small>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowVideo((prev) => !prev)}
+            style={{
+              ...iconButton,
+              background: showVideo
+                ? "rgba(124,58,237,0.75)"
+                : "rgba(255,255,255,0.08)",
+            }}
+            aria-label={showVideo ? "Hide video" : "Show video"}
+            title={showVideo ? "Hide video" : "Show video"}
+          >
+            <Tv size={18} />
+          </button>
 
           <button
             type="button"
@@ -1241,11 +1403,7 @@ export default function YouTubeBackgroundMusic() {
             style={iconButton}
             aria-label={playing ? "Pause" : "Play"}
           >
-            {playing ? (
-              <Pause size={19} />
-            ) : (
-              <Play size={19} />
-            )}
+            {playing ? <Pause size={19} /> : <Play size={19} />}
           </button>
 
           <button

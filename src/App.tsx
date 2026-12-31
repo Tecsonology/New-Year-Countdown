@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import {
   Sparkles,
@@ -71,6 +70,7 @@ function Countdown() {
   const [clearSky, setClearSky] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
 
   const countdownPageRef = useRef<HTMLElement | null>(null);
 
@@ -327,14 +327,14 @@ function Countdown() {
     "Huwag magmaneho o magsindi ng paputok kung nakainom ng alak.",
   ];
 
+  const isSplitScreen = showVideo && !clearSky;
+
   return (
     <main
       ref={countdownPageRef}
       className="countdown-page min-h-screen relative overflow-x-hidden bg-[#080817] text-white flex flex-col items-center justify-start md:justify-center px-4 sm:px-6 pt-20 pb-12 sm:py-12"
     >
-      {/* ====================================== */}
       {/* BACKGROUND EFFECTS */}
-      {/* ====================================== */}
 
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,_#28205b_0%,_#080817_70%)]" />
 
@@ -342,9 +342,7 @@ function Countdown() {
 
       <div className="pointer-events-none absolute bottom-10 right-4 sm:right-10 w-48 sm:w-72 h-48 sm:h-72 bg-pink-500/20 blur-[120px] rounded-full" />
 
-      {/* ====================================== */}
       {/* STARS */}
-      {/* ====================================== */}
 
       {Array.from({ length: 50 }).map((_, i) => (
         <div
@@ -359,20 +357,16 @@ function Countdown() {
         />
       ))}
 
-      {/* ====================================== */}
       {/* FIREWORKS */}
-      {/* ====================================== */}
 
       <Fireworks
         fireworks={[...fireworks, ...autoFireworks].map((firework) => ({
           ...firework,
-          name: clearSky ? "" : firework.name,
+          name: firework.name,
         }))}
       />
 
-      {/* ====================================== */}
       {/* FLOATING CONTROLS */}
-      {/* ====================================== */}
 
       <div className="fixed top-3 right-3 sm:top-5 sm:right-5 z-50 flex items-center gap-1.5 sm:gap-2">
         <button
@@ -384,7 +378,7 @@ function Countdown() {
           title={
             soundEnabled ? "Turn sound off" : "Enable fireworks sound"
           }
-          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm text-white backdrop-blur-xl hover:bg-white/20 transition"
+          className="tv-control-button tv-sound-button flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm text-white backdrop-blur-xl hover:bg-white/20 transition"
         >
           {soundEnabled ? (
             <Volume2 size={18} />
@@ -406,7 +400,7 @@ function Countdown() {
           title={
             isFullscreen ? "Exit fullscreen" : "Enter fullscreen"
           }
-          className="flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm text-white backdrop-blur-xl hover:bg-white/20 transition"
+          className="tv-control-button tv-fullscreen-button flex items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm text-white backdrop-blur-xl hover:bg-white/20 transition"
         >
           {isFullscreen ? (
             <Minimize2 size={18} />
@@ -424,7 +418,7 @@ function Countdown() {
           onClick={() => setClearSky((current) => !current)}
           aria-label={clearSky ? "Show countdown" : "Clear sky"}
           title={clearSky ? "Show countdown" : "Clear sky"}
-          className="flex items-center gap-2 rounded-full border border-purple-300/30 bg-purple-600/35 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm text-white backdrop-blur-xl hover:bg-purple-500/40 transition"
+          className="tv-control-button tv-clear-button flex items-center gap-2 rounded-full border border-purple-300/30 bg-purple-600/35 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm text-white backdrop-blur-xl hover:bg-purple-500/40 transition"
         >
           {clearSky ? (
             <Eye size={18} />
@@ -438,260 +432,259 @@ function Countdown() {
         </button>
       </div>
 
-      {/* ====================================== */}
-      {/* YOUTUBE BACKGROUND MUSIC */}
-      {/* ====================================== */}
+      {/* SPLIT-SCREEN WRAPPER: LEFT COUNTDOWN, RIGHT MAXIMIZED YOUTUBE VIDEO */}
 
-      <YouTubeBackgroundMusic />
+      <div
+        className={
+          isSplitScreen
+            ? "relative z-10 w-full max-w-[1640px] grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            : "relative z-10 w-full max-w-6xl"
+        }
+      >
+        {!clearSky && (
+          <section
+            className={
+              isSplitScreen
+                ? "countdown-content lg:col-span-6 text-center"
+                : "countdown-content w-full text-center"
+            }
+          >
+            {/* HEADER */}
 
-      {/* ====================================== */}
-      {/* MAIN CONTENT */}
-      {/* ====================================== */}
-
-      {!clearSky && (
-        <section className="countdown-content relative z-10 w-full max-w-6xl text-center">
-
-          {/* HEADER */}
-
-          <div className="flex justify-center mb-6 sm:mb-8">
-            <div className="inline-flex items-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full border border-purple-400/30 bg-purple-500/10 text-purple-200 text-xs sm:text-sm tracking-[0.2em] sm:tracking-widest">
-              <Sparkles size={15} className="shrink-0" />
-
-              <span>A NEW BEGINNING</span>
-
-              <Sparkles size={15} className="shrink-0" />
-            </div>
-          </div>
-
-          <p className="text-purple-300 uppercase tracking-[0.25em] sm:tracking-[0.4em] text-xs sm:text-sm md:text-base mb-3 sm:mb-5">
-            The countdown to
-          </p>
-
-          <h1 className="countdown-year text-5xl sm:text-7xl md:text-9xl font-black tracking-tight mb-3 sm:mb-4 leading-none">
-            <span className="bg-gradient-to-r from-purple-300 via-pink-300 to-yellow-200 bg-clip-text text-transparent">
-              2027
-            </span>
-          </h1>
-
-          <h2 className="text-xl sm:text-2xl md:text-4xl font-bold mb-4 sm:mb-5 px-2">
-            {isNewYear
-              ? "Happy New Year!"
-              : "New Year is Almost Here!"}
-          </h2>
-
-          <p className="text-gray-400 text-sm sm:text-base max-w-xl mx-auto mb-8 sm:mb-12 leading-relaxed px-2">
-            {isNewYear
-              ? "A fresh chapter begins. May this year bring happiness, success, and endless possibilities!"
-              : "New dreams, new opportunities, and new memories await. Let's welcome 2027 together!"}
-          </p>
-
-          {/* ================================== */}
-          {/* COUNTDOWN */}
-          {/* ================================== */}
-
-          {isNewYear ? (
-            <div className="flex flex-col items-center gap-4 sm:gap-5 px-2">
-              <PartyPopper
-                size={64}
-                className="text-yellow-300 animate-bounce sm:w-[72px] sm:h-[72px]"
-              />
-
-              <p className="text-2xl sm:text-3xl md:text-5xl font-black text-yellow-200">
-                HAPPY NEW YEAR 2027!
-              </p>
-
-              <p className="text-purple-200 text-xs sm:text-sm tracking-[0.2em] sm:tracking-widest animate-pulse">
-                LET THE CELEBRATION BEGIN!
-              </p>
-            </div>
-          ) : (
-            <div className="countdown-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6">
-              {countdownItems.map((item) => (
-                <div
-                  key={item.label}
-                  className="countdown-card min-w-0 group rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-xl p-4 sm:p-6 md:p-9 shadow-2xl hover:border-purple-400/50 transition-all"
-                >
-                  <div className="countdown-number text-4xl sm:text-6xl md:text-7xl font-black tabular-nums bg-gradient-to-b from-white to-purple-300 bg-clip-text text-transparent">
-                    {String(item.value).padStart(2, "0")}
-                  </div>
-
-                  <div className="countdown-label mt-2 sm:mt-3 text-[11px] sm:text-xs md:text-sm tracking-[0.18em] sm:tracking-[0.25em] text-gray-400">
-                    {item.label}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* ================================== */}
-          {/* DATE AND TIME */}
-          {/* ================================== */}
-
-          <div className="countdown-date mt-8 sm:mt-12 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 text-gray-400 text-xs sm:text-sm">
-            <div className="flex items-center gap-2">
-              <CalendarDays size={16} />
-              January 1, 2027
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Clock size={16} />
-              12:00 AM (PHT)
-            </div>
-          </div>
-
-          {/* ================================== */}
-          {/* QR CODE AND SAFETY GUIDE */}
-          {/* ================================== */}
-
-          <div className="countdown-info-grid mt-10 sm:mt-14 mx-auto max-w-5xl grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
-
-            {/* LEFT: QR CODE */}
-
-            <div className="countdown-qr-card min-w-0 rounded-3xl border border-purple-400/20 bg-white/[0.05] backdrop-blur-xl p-5 sm:p-6 md:p-8 shadow-2xl text-center flex flex-col items-center justify-center">
-              <div className="flex items-center justify-center gap-2 text-purple-200 mb-3">
-                <PartyPopper size={20} className="shrink-0" />
-
-                <span className="font-bold tracking-wide text-sm sm:text-base">
-                  LAUNCH YOUR FIREWORKS
-                </span>
+            <div className="flex justify-center mb-6 sm:mb-8">
+              <div className="inline-flex items-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full border border-purple-400/30 bg-purple-500/10 text-purple-200 text-xs sm:text-sm tracking-[0.2em] sm:tracking-widest">
+                <Sparkles size={15} className="shrink-0" />
+                <span>A NEW BEGINNING</span>
+                <Sparkles size={15} className="shrink-0" />
               </div>
-
-              <p className="text-gray-400 text-xs sm:text-sm mb-5 sm:mb-6 max-w-sm">
-                I-scan ang QR code, ilagay ang iyong pangalan, pumili ng
-                kulay, at ilunsad ang iyong sariling fireworks para makita
-                ng lahat!
-              </p>
-
-              <button
-                type="button"
-                onClick={launchQuickFirework}
-                className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-300/40 bg-gradient-to-r from-purple-600/80 to-pink-500/80 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-purple-500/20 hover:from-purple-500 hover:to-pink-400 active:scale-95 transition"
-              >
-                <Sparkles size={16} className="shrink-0" />
-
-                <span>Quick Launch Firework</span>
-              </button>
-
-              <div className="inline-flex rounded-2xl bg-white p-2.5 sm:p-3 max-w-full">
-                <QRCodeSVG
-                  value={guestUrl}
-                  size={156}
-                  level="H"
-                  includeMargin
-                  className="w-36 h-36 sm:w-[170px] sm:h-[170px]"
-                />
-              </div>
-
-              <div className="mt-5 flex items-center justify-center gap-2 text-purple-200 text-xs sm:text-sm">
-                <Users size={16} className="shrink-0" />
-
-                <span>
-                  {fireworks.length} kamakailang fireworks
-                </span>
-              </div>
-
-              <p className="text-gray-500 text-xs mt-3 break-all max-w-full">
-                {guestUrl}
-              </p>
             </div>
 
-            {/* RIGHT: SAFETY GUIDE */}
+            <p className="text-purple-300 uppercase tracking-[0.25em] sm:tracking-[0.4em] text-xs sm:text-sm md:text-base mb-3 sm:mb-5">
+              The countdown to
+            </p>
 
-            <div className="countdown-safety-card min-w-0 rounded-3xl border border-white/10 bg-white/[0.05] backdrop-blur-xl p-5 sm:p-6 md:p-8 shadow-2xl text-left">
-              <div className="flex items-center gap-2 mb-5 sm:mb-6">
-                <Sparkles
-                  className="text-yellow-300 shrink-0"
-                  size={22}
+            <h1 className="countdown-year text-5xl sm:text-7xl md:text-9xl font-black tracking-tight mb-3 sm:mb-4 leading-none">
+              <span className="bg-gradient-to-r from-purple-300 via-pink-300 to-yellow-200 bg-clip-text text-transparent">
+                2027
+              </span>
+            </h1>
+
+            <h2 className="text-xl sm:text-2xl md:text-4xl font-bold mb-4 sm:mb-5 px-2">
+              {isNewYear
+                ? "Happy New Year!"
+                : "New Year is Almost Here!"}
+            </h2>
+
+            <p className="text-gray-400 text-sm sm:text-base max-w-xl mx-auto mb-8 sm:mb-12 leading-relaxed px-2">
+              {isNewYear
+                ? "A fresh chapter begins. May this year bring happiness, success, and endless possibilities!"
+                : "New dreams, new opportunities, and new memories await. Let's welcome 2027 together!"}
+            </p>
+
+            {/* COUNTDOWN */}
+
+            {isNewYear ? (
+              <div className="flex flex-col items-center gap-4 sm:gap-5 px-2">
+                <PartyPopper
+                  size={64}
+                  className="text-yellow-300 animate-bounce sm:w-[72px] sm:h-[72px]"
                 />
 
-                <h3 className="font-bold text-base sm:text-lg text-white">
-                  GABAY SA LIGTAS NA BAGONG TAON
-                </h3>
-              </div>
+                <p className="text-2xl sm:text-3xl md:text-5xl font-black text-yellow-200">
+                  HAPPY NEW YEAR 2027!
+                </p>
 
-              {/* MGA DAPAT GAWIN */}
-
-              <div className="mb-6 sm:mb-7">
-                <h4 className="flex items-center gap-2 text-green-300 font-bold tracking-wider text-xs sm:text-sm mb-3 sm:mb-4">
-                  <span className="flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-green-500/20 shrink-0">
-                    ✓
-                  </span>
-
-                  MGA DAPAT GAWIN
-                </h4>
-
-                <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-gray-300">
-                  {dos.map((tip, index) => (
-                    <li
-                      key={index}
-                      className="flex items-start gap-2.5 sm:gap-3"
-                    >
-                      <span className="text-green-400 font-bold shrink-0">
-                        ✓
-                      </span>
-
-                      <span className="leading-relaxed">
-                        {tip}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="border-t border-white/10 my-4 sm:my-5" />
-
-              {/* MGA HINDI DAPAT GAWIN */}
-
-              <div>
-                <h4 className="flex items-center gap-2 text-red-300 font-bold tracking-wider text-xs sm:text-sm mb-3 sm:mb-4">
-                  <span className="flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-red-500/20 shrink-0">
-                    ✕
-                  </span>
-
-                  MGA HINDI DAPAT GAWIN
-                </h4>
-
-                <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-gray-300">
-                  {donts.map((tip, index) => (
-                    <li
-                      key={index}
-                      className="flex items-start gap-2.5 sm:gap-3"
-                    >
-                      <span className="text-red-400 font-bold shrink-0">
-                        ✕
-                      </span>
-
-                      <span className="leading-relaxed">
-                        {tip}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* PAALALA */}
-
-              <div className="mt-6 sm:mt-7 rounded-xl border border-yellow-400/20 bg-yellow-400/10 p-3.5 sm:p-4">
-                <p className="text-yellow-200 text-xs leading-relaxed">
-                  <strong>PAALALA:</strong> Ipagdiwang ang Bagong Taon
-                  nang ligtas at responsable. Huwag hayaang masira ng
-                  aksidente ang masayang pagsalubong sa 2027.
-                  Kaligtasan ng bawat isa ang pinakamahalaga!
+                <p className="text-purple-200 text-xs sm:text-sm tracking-[0.2em] sm:tracking-widest animate-pulse">
+                  LET THE CELEBRATION BEGIN!
                 </p>
               </div>
+            ) : (
+              <div className="countdown-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6">
+                {countdownItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className="countdown-card min-w-0 group rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-xl p-4 sm:p-6 md:p-9 shadow-2xl hover:border-purple-400/50 transition-all"
+                  >
+                    <div className="countdown-number text-4xl sm:text-6xl md:text-7xl font-black tabular-nums bg-gradient-to-b from-white to-purple-300 bg-clip-text text-transparent">
+                      {String(item.value).padStart(2, "0")}
+                    </div>
+
+                    <div className="countdown-label mt-2 sm:mt-3 text-[11px] sm:text-xs md:text-sm tracking-[0.18em] sm:tracking-[0.25em] text-gray-400">
+                      {item.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* DATE AND TIME */}
+
+            <div className="countdown-date mt-8 sm:mt-12 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 text-gray-400 text-xs sm:text-sm">
+              <div className="flex items-center gap-2">
+                <CalendarDays size={16} />
+                January 1, 2027
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Clock size={16} />
+                12:00 AM (PHT)
+              </div>
             </div>
-          </div>
 
-          {/* ================================== */}
-          {/* FOOTER */}
-          {/* ================================== */}
+            {/* QR CODE AND SAFETY GUIDE */}
 
-          <div className="mt-12 sm:mt-16 text-gray-500 text-[11px] sm:text-xs tracking-[0.2em] sm:tracking-widest px-2">
-            MADE WITH ✨ FOR A BRIGHTER YEAR AHEAD
-          </div>
+            <div className="countdown-info-grid mt-10 sm:mt-14 mx-auto max-w-5xl grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
+              {/* QR CODE */}
 
-        </section>
-      )}
+              <div className="countdown-qr-card min-w-0 rounded-3xl border border-purple-400/20 bg-white/[0.05] backdrop-blur-xl p-5 sm:p-6 md:p-8 shadow-2xl text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-2 text-purple-200 mb-3">
+                  <PartyPopper size={20} className="shrink-0" />
+
+                  <span className="font-bold tracking-wide text-sm sm:text-base">
+                    LAUNCH YOUR FIREWORKS
+                  </span>
+                </div>
+
+                <p className="text-gray-400 text-xs sm:text-sm mb-5 sm:mb-6 max-w-sm">
+                  I-scan ang QR code, ilagay ang iyong pangalan, pumili ng
+                  kulay, at ilunsad ang iyong sariling fireworks para makita
+                  ng lahat!
+                </p>
+
+                <button
+                  type="button"
+                  onClick={launchQuickFirework}
+                  className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-300/40 bg-gradient-to-r from-purple-600/80 to-pink-500/80 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-purple-500/20 hover:from-purple-500 hover:to-pink-400 active:scale-95 transition"
+                >
+                  <Sparkles size={16} className="shrink-0" />
+                  <span>Test Launch Firework</span>
+                </button>
+
+                <div className="inline-flex rounded-2xl bg-white p-2.5 sm:p-3 max-w-full">
+                  <QRCodeSVG
+                    value={guestUrl}
+                    size={156}
+                    level="H"
+                    includeMargin
+                    className="w-36 h-36 sm:w-[170px] sm:h-[170px]"
+                  />
+                </div>
+
+                <div className="mt-5 flex items-center justify-center gap-2 text-purple-200 text-xs sm:text-sm">
+                  <Users size={16} className="shrink-0" />
+
+                
+                </div>
+
+                <p className="text-gray-500 text-xs mt-3 break-all max-w-full">
+                  {guestUrl}
+                </p>
+              </div>
+
+              {/* SAFETY GUIDE */}
+
+              <div className="countdown-safety-card min-w-0 rounded-3xl border border-white/10 bg-white/[0.05] backdrop-blur-xl p-5 sm:p-6 md:p-8 shadow-2xl text-left">
+                <div className="flex items-center gap-2 mb-5 sm:mb-6">
+                  <Sparkles
+                    className="text-yellow-300 shrink-0"
+                    size={22}
+                  />
+
+                  <h3 className="font-bold text-base sm:text-lg text-white">
+                    GABAY SA LIGTAS NA BAGONG TAON
+                  </h3>
+                </div>
+
+                <div className="mb-6 sm:mb-7">
+                  <h4 className="flex items-center gap-2 text-green-300 font-bold tracking-wider text-xs sm:text-sm mb-3 sm:mb-4">
+                    <span className="flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-green-500/20 shrink-0">
+                      ✓
+                    </span>
+
+                    MGA DAPAT GAWIN
+                  </h4>
+
+                  <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-gray-300">
+                    {dos.map((tip, index) => (
+                      <li
+                        key={index}
+                        className="flex items-start gap-2.5 sm:gap-3"
+                      >
+                        <span className="text-green-400 font-bold shrink-0">
+                          ✓
+                        </span>
+
+                        <span className="leading-relaxed">
+                          {tip}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="border-t border-white/10 my-4 sm:my-5" />
+
+                <div>
+                  <h4 className="flex items-center gap-2 text-red-300 font-bold tracking-wider text-xs sm:text-sm mb-3 sm:mb-4">
+                    <span className="flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-red-500/20 shrink-0">
+                      ✕
+                    </span>
+
+                    MGA HINDI DAPAT GAWIN
+                  </h4>
+
+                  <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-gray-300">
+                    {donts.map((tip, index) => (
+                      <li
+                        key={index}
+                        className="flex items-start gap-2.5 sm:gap-3"
+                      >
+                        <span className="text-red-400 font-bold shrink-0">
+                          ✕
+                        </span>
+
+                        <span className="leading-relaxed">
+                          {tip}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="mt-6 sm:mt-7 rounded-xl border border-yellow-400/20 bg-yellow-400/10 p-3.5 sm:p-4">
+                  <p className="text-yellow-200 text-xs leading-relaxed">
+                    <strong>PAALALA:</strong> Ipagdiwang ang Bagong Taon
+                    nang ligtas at responsable. Huwag hayaang masira ng
+                    aksidente ang masayang pagsalubong sa 2027.
+                    Kaligtasan ng bawat isa ang pinakamahalaga!
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* FOOTER */}
+
+            <div className="mt-12 sm:mt-16 text-gray-500 text-[11px] sm:text-xs tracking-[0.2em] sm:tracking-widest px-2">
+              MADE WITH ✨ FOR A BRIGHTER YEAR AHEAD
+            </div>
+          </section>
+        )}
+
+        {/* YOUTUBE BACKGROUND MUSIC & RIGHT-SCREEN VIDEO SLOT */}
+
+        <div
+          className={
+            isSplitScreen
+              ? "lg:col-span-6 lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]"
+              : ""
+          }
+        >
+          <YouTubeBackgroundMusic
+            showVideo={showVideo}
+            onShowVideoChange={setShowVideo}
+          />
+        </div>
+      </div>
     </main>
   );
 }
